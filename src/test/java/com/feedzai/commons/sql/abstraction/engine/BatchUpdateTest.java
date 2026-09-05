@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.feedzai.commons.sql.abstraction.engine.impl.abs;
+package com.feedzai.commons.sql.abstraction.engine;
 
 import com.feedzai.commons.sql.abstraction.batch.AbstractBatch;
 import com.feedzai.commons.sql.abstraction.batch.AbstractBatchConfig;
@@ -24,12 +24,6 @@ import com.feedzai.commons.sql.abstraction.batch.impl.DefaultBatchConfig;
 import com.feedzai.commons.sql.abstraction.batch.impl.MultithreadedBatchConfig;
 import com.feedzai.commons.sql.abstraction.ddl.DbEntity;
 import com.feedzai.commons.sql.abstraction.dml.result.ResultColumn;
-import com.feedzai.commons.sql.abstraction.engine.AbstractDatabaseEngine;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineRuntimeException;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseFactoryException;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
@@ -39,15 +33,13 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import com.google.common.util.concurrent.Uninterruptibles;
-import mockit.Invocation;
-import mockit.Mock;
-import mockit.MockUp;
 import org.assertj.core.api.ObjectAssert;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
+import org.mockito.stubbing.Answer;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -95,6 +87,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.spy;
 
 /**
  * Tests for {@link PdbBatch} implementations.
@@ -154,10 +151,10 @@ public class BatchUpdateTest {
 
     @After
     public void cleanup() throws Exception {
-        engine.close();
         if (batch != null) {
             batch.close();
         }
+        engine.close();
     }
 
     /**
@@ -293,6 +290,17 @@ public class BatchUpdateTest {
 
         addTestEntity();
 
+        this.engine = spy(engine);
+
+        // Simulate failures in beginTransaction() for flush to fail.
+        doThrow(new DatabaseEngineRuntimeException("Error !")).when(this.engine).beginTransaction();
+        doAnswer(inv -> {
+            final DatabaseEngine engine = (DatabaseEngine) spy(inv.callRealMethod());
+            doThrow(new DatabaseEngineRuntimeException("Error !")).when(engine).beginTransaction();
+            return engine;
+        })
+                .when(this.engine).duplicate(any(Properties.class), anyBoolean());
+
         batch = engine.createBatch(batchConfigBuilderSupplier.get()
                 .withName("batchInsertFlushBySizeWithDBErrorTest")
                 .withBatchSize(numTestEntries)
@@ -301,14 +309,6 @@ public class BatchUpdateTest {
                 .withBatchListener(batchListener)
                 .build()
         );
-
-        // Simulate failures in beginTransaction() for flush to fail
-        new MockUp<AbstractDatabaseEngine>(AbstractDatabaseEngine.class) {
-            @Mock
-            void beginTransaction() throws DatabaseEngineRuntimeException {
-                throw new DatabaseEngineRuntimeException("Error !");
-            }
-        };
 
         // Add entries to batch, no flush needed because #inserted entries = batch size
         for (int i = 0; i < numTestEntries; i++) {
@@ -330,6 +330,17 @@ public class BatchUpdateTest {
 
         addTestEntity();
 
+        this.engine = spy(engine);
+
+        // Simulate failures in beginTransaction() for flush to fail.
+        doThrow(new DatabaseEngineRuntimeException("Error !")).when(this.engine).beginTransaction();
+        doAnswer(inv -> {
+            final DatabaseEngine engine = (DatabaseEngine) spy(inv.callRealMethod());
+            doThrow(new DatabaseEngineRuntimeException("Error !")).when(engine).beginTransaction();
+            return engine;
+        })
+                .when(this.engine).duplicate(any(Properties.class), anyBoolean());
+
         batch = engine.createBatch(batchConfigBuilderSupplier.get()
                 .withName("batchInsertFlushByTimeWithDBErrorTest")
                 .withBatchSize(numTestEntries + 1)
@@ -338,14 +349,6 @@ public class BatchUpdateTest {
                 .withBatchListener(batchListener)
                 .build()
         );
-
-        // Simulate failures in beginTransaction() for flush to fail
-        new MockUp<AbstractDatabaseEngine>(AbstractDatabaseEngine.class) {
-            @Mock
-            void beginTransaction() throws DatabaseEngineRuntimeException {
-                throw new DatabaseEngineRuntimeException("Error !");
-            }
-        };
 
         for (int i = 0; i < numTestEntries; i++) {
             batch.add("TEST", getTestEntry(i));
@@ -371,6 +374,26 @@ public class BatchUpdateTest {
 
         addTestEntity();
 
+        final AtomicInteger callCounter = new AtomicInteger(0);
+
+        // The mocks with this Answer will fail exceptionally until the last retry.
+        final Answer<?> beginTrxThrowAnswer = inv -> {
+            // The following condition is sufficient since there is one extra regular call before any retry.
+            if (callCounter.getAndIncrement() < numRetries) {
+                throw new DatabaseEngineRuntimeException("Error! Try again.");
+            }
+            return inv.callRealMethod();
+        };
+
+        this.engine = spy(engine);
+        doAnswer(beginTrxThrowAnswer).when(this.engine).beginTransaction();
+        doAnswer(inv -> {
+            final DatabaseEngine engine = (DatabaseEngine) spy(inv.callRealMethod());
+            doAnswer(beginTrxThrowAnswer).when(engine).beginTransaction();
+            return engine;
+        })
+                .when(this.engine).duplicate(any(Properties.class), anyBoolean());
+
         batch = engine.createBatch(batchConfigBuilderSupplier.get()
                 .withName("batchInsertFlushRetryAfterDBErrorTest")
                 .withBatchSize(numTestEntries + 1)
@@ -381,20 +404,6 @@ public class BatchUpdateTest {
                 .withFlushRetryDelay(Duration.ofMillis(200))
                 .build()
         );
-
-        final AtomicInteger callCounter = new AtomicInteger(0);
-
-        new MockUp<AbstractDatabaseEngine>() {
-            // This mock will fail exceptionally until the last retry.
-            @Mock
-            void beginTransaction(final Invocation inv) throws DatabaseEngineRuntimeException {
-                // The following condition is sufficient since there is one extra regular call before any retry.
-                if (callCounter.getAndIncrement() < numRetries) {
-                    throw new DatabaseEngineRuntimeException("Error! Try again.");
-                }
-                inv.proceed();
-            }
-        };
 
         for (int i = 0; i < numTestEntries; i++) {
             batch.add("TEST", getTestEntry(i));
@@ -428,6 +437,52 @@ public class BatchUpdateTest {
 
         addTestEntity();
 
+        final Answer<?> connectAnswer = inv -> {
+            if (allowConnection.get()) {
+                failedConnectionsCount.set(0);
+                return inv.callRealMethod();
+            } else {
+                final int count = failedConnectionsCount.get();
+                if (count == 6) {
+                    allowConnection.set(true);
+                }
+                failedConnectionsCount.set(count + 1);
+                throw new SQLException("Could not connect");
+            }
+        };
+
+        final Answer<?> getConnectionAnswer = inv -> {
+            final DatabaseEngine engine = (DatabaseEngine) inv.getMock();
+            if (!allowConnection.get() && engine.checkConnection(false)) {
+                ((Connection) inv.callRealMethod()).close();
+            }
+            return inv.callRealMethod();
+        };
+
+        final Answer<?> duplicateAnswer = inv -> {
+            // Temporarily ignore the test blocking the connection, so that it can duplicate
+            final boolean isAllow = allowConnection.get();
+            allowConnection.set(true);
+            try {
+                return inv.callRealMethod();
+            } finally {
+                failedConnectionsCount.set(0);
+                allowConnection.set(isAllow);
+            }
+        };
+
+        this.engine = spy(engine);
+        doAnswer(connectAnswer).when(((AbstractDatabaseEngine) this.engine)).connect();
+        doAnswer(getConnectionAnswer).when(this.engine).getConnection();
+        doAnswer(inv -> {
+            final AbstractDatabaseEngine engine = (AbstractDatabaseEngine) spy(duplicateAnswer.answer(inv));
+            doAnswer(connectAnswer).when(engine).connect();
+            doAnswer(getConnectionAnswer).when(engine).getConnection();
+            doAnswer(duplicateAnswer).when(engine).duplicate(any(Properties.class), anyBoolean());
+            return engine;
+        })
+                .when(this.engine).duplicate(any(Properties.class), anyBoolean());
+
         // Set a big batch size and timeout, flushes are going to be explicitly triggered in this test
         batch = engine.createBatch(batchConfigBuilderSupplier.get()
                 .withName("batchInsertFlushRetryAfterDBConnectionErrorTest")
@@ -437,45 +492,6 @@ public class BatchUpdateTest {
                 .withBatchListener(batchListener)
                 .build()
         );
-
-
-        new MockUp<AbstractDatabaseEngine>() {
-            @Mock
-            void connect(final Invocation inv) throws Exception {
-                if (allowConnection.get()) {
-                    failedConnectionsCount.set(0);
-                    inv.proceed();
-                } else {
-                    final int count = failedConnectionsCount.get();
-                    if (count == 6) {
-                        allowConnection.set(true);
-                    }
-                    failedConnectionsCount.set(count + 1);
-                    throw new SQLException("Could not connect");
-                }
-            }
-
-            @Mock
-            public Connection getConnection(final Invocation inv) throws Exception {
-                if (!allowConnection.get() && inv.<AbstractDatabaseEngine>getInvokedInstance().checkConnection(false)) {
-                    inv.<Connection>proceed().close();
-                }
-                return inv.proceed();
-            }
-
-            @Mock
-            public DatabaseEngine duplicate(final Invocation inv, final Properties mergeProperties, final boolean copyEntities) {
-                // Temporarily ignore the test blocking the connection, so that it can duplicate
-                final boolean isAllow = allowConnection.get();
-                allowConnection.set(true);
-                try {
-                    return inv.proceed();
-                } finally {
-                    failedConnectionsCount.set(0);
-                    allowConnection.set(isAllow);
-                }
-            }
-        };
 
         // 1. perform a simple add with a connection ok
         batch.add("TEST", getTestEntry(0));
@@ -516,6 +532,26 @@ public class BatchUpdateTest {
 
         addTestEntity();
 
+        final AtomicInteger callCounter = new AtomicInteger(0);
+
+        // The mocks with this Answer will fail exceptionally for all configured retries (but would succeed if called after that).
+        final Answer<?> beginTrxThrowAnswer = inv -> {
+            // The following condition is necessary since there is one extra regular call before any retry.
+            if (callCounter.getAndIncrement() < numRetries + 1) {
+                throw new DatabaseEngineRuntimeException("Error! Try again.");
+            }
+            return inv.callRealMethod();
+        };
+
+        this.engine = spy(engine);
+        doAnswer(beginTrxThrowAnswer).when(this.engine).beginTransaction();
+        doAnswer(inv -> {
+            final DatabaseEngine engine = (DatabaseEngine) spy(inv.callRealMethod());
+            doAnswer(beginTrxThrowAnswer).when(engine).beginTransaction();
+            return engine;
+        })
+                .when(this.engine).duplicate(any(Properties.class), anyBoolean());
+
         batch = engine.createBatch(batchConfigBuilderSupplier.get()
                 .withName("batchInsertFlushAbortAfterExhaustingRetriesTest")
                 .withBatchSize(numTestEntries + 1)
@@ -526,20 +562,6 @@ public class BatchUpdateTest {
                 .withFlushRetryDelay(Duration.ofMillis(200))
                 .build()
         );
-
-        final AtomicInteger callCounter = new AtomicInteger(0);
-
-        new MockUp<AbstractDatabaseEngine>(AbstractDatabaseEngine.class) {
-            // This mock will fail exceptionally for all configured retries (but would succeed if called after that).
-            @Mock
-            void beginTransaction(final Invocation inv) throws DatabaseEngineRuntimeException {
-                // The following condition is necessary since there is one extra regular call before any retry.
-                if (callCounter.getAndIncrement() < numRetries + 1) {
-                    throw new DatabaseEngineRuntimeException("Error! Try again.");
-                }
-                inv.proceed();
-            }
-        };
 
         for (int i = 0; i < numTestEntries; i++) {
             batch.add("TEST", getTestEntry(i));
@@ -566,6 +588,24 @@ public class BatchUpdateTest {
 
         addTestEntity();
 
+        // The mocks with this Answer will simulate failures in beginTransaction() for flush to fail.
+        final Answer<?> beginTrxThrowAnswer = inv -> {
+            if (allowFlush.get()) {
+                return inv.callRealMethod();
+            } else {
+                throw new DatabaseEngineRuntimeException("Error !");
+            }
+        };
+
+        this.engine = spy(engine);
+        doAnswer(beginTrxThrowAnswer).when(this.engine).beginTransaction();
+        doAnswer(inv -> {
+            final DatabaseEngine engine = (DatabaseEngine) spy(inv.callRealMethod());
+            doAnswer(beginTrxThrowAnswer).when(engine).beginTransaction();
+            return engine;
+        })
+                .when(this.engine).duplicate(any(Properties.class), anyBoolean());
+
         // Set a big batch size and timeout, flushes are going to be explicitly triggered in this test
         batch = engine.createBatch(batchConfigBuilderSupplier.get()
                 .withName("metricsListenerTest")
@@ -575,18 +615,6 @@ public class BatchUpdateTest {
                 .withMetricsListener(metricsListener)
                 .build()
         );
-
-        // Simulate failures in beginTransaction() for flush to fail
-        new MockUp<AbstractDatabaseEngine>(AbstractDatabaseEngine.class) {
-            @Mock
-            void beginTransaction(final Invocation inv) throws DatabaseEngineRuntimeException {
-                if (allowFlush.get()) {
-                    inv.proceed();
-                } else {
-                    throw new DatabaseEngineRuntimeException("Error !");
-                }
-            }
-        };
 
         final List<EntityEntry> successEntries = ImmutableList.of(getTestEntry(0), getTestEntry(1));
         final List<EntityEntry> failEntries = ImmutableList.of(getTestEntry(2), getTestEntry(3));
@@ -638,13 +666,19 @@ public class BatchUpdateTest {
     public void flushFreesConnectionOnFailure() throws Exception {
         final LinkedBlockingQueue<DatabaseEngine> dbEngines = new LinkedBlockingQueue<>();
 
-        new MockUp<AbstractDatabaseEngine>() {
-            @Mock
-            void connect(final Invocation inv) {
-                dbEngines.add(inv.getInvokedInstance());
-                inv.proceed();
-            }
+        final Answer<?> connectAnswer = inv -> {
+            dbEngines.add((DatabaseEngine) inv.getMock());
+            return inv.callRealMethod();
         };
+
+        this.engine = spy(engine);
+        doAnswer(connectAnswer).when(((AbstractDatabaseEngine) this.engine)).connect();
+        doAnswer(inv -> {
+            final AbstractDatabaseEngine engine = (AbstractDatabaseEngine) spy(inv.callRealMethod());
+            doAnswer(connectAnswer).when(engine).connect();
+            return engine;
+        })
+                .when(this.engine).duplicate(any(Properties.class), anyBoolean());
 
         batch = engine.createBatch(batchConfigBuilderSupplier.get()
                 .withName("flushFreesConnectionOnFailure")
@@ -671,36 +705,38 @@ public class BatchUpdateTest {
      */
     @Test(timeout = 30000)
     public void testFlushBatchSync() throws Exception {
-        assumeTrue("Test only applies to DefaultBatch", batchConfigBuilderSupplier instanceof DefaultBatchConfig.DefaultBatchConfigBuilder);
+        final AbstractBatchConfig.Builder<?, ?, ?> batchConfigBuilder = batchConfigBuilderSupplier.get();
+        assumeTrue("Test only applies to DefaultBatch", batchConfigBuilder instanceof DefaultBatchConfig.DefaultBatchConfigBuilder);
 
         final AtomicInteger transactions = new AtomicInteger();
         final CountDownLatch firstFlushStartedLatch = new CountDownLatch(1);
         final CountDownLatch firstFlushFinishedLatch = new CountDownLatch(1);
 
+        this.engine = spy(this.engine);
+
         // mock the begin transaction to force waiting to cause the first flush to wait for others
-        new MockUp<AbstractDatabaseEngine>() {
-            @Mock
-            void beginTransaction(final Invocation inv) throws DatabaseEngineRuntimeException {
-                transactions.incrementAndGet();
-                firstFlushStartedLatch.countDown();
+        doAnswer(inv -> {
+            firstFlushStartedLatch.countDown();
 
                 /*
                   on the first invocation, wait for the first flush to complete (only 1 invocation is expected);
                   either the second or the third flush should complete, since this one is blocked and the others
                    shouldn't get here because they don't have data to persist in the DB
                  */
-                if (inv.getInvocationCount() == 1) {
-                    Uninterruptibles.awaitUninterruptibly(firstFlushFinishedLatch);
-                }
-
-                inv.proceed();
+            if (transactions.incrementAndGet() == 1) {
+                Uninterruptibles.awaitUninterruptibly(firstFlushFinishedLatch);
             }
-        };
+
+
+            return inv.callRealMethod();
+        })
+                .when(this.engine)
+                .beginTransaction();
 
         addTestEntity();
 
         // create a batch with huge batchTimeout, so that it doesn't automatically flush
-        final DefaultBatch batch = engine.createBatch((DefaultBatchConfig) batchConfigBuilderSupplier.get()
+        final DefaultBatch batch = engine.createBatch((DefaultBatchConfig) batchConfigBuilder
                 .withName("testFlushBatchSync")
                 .withBatchSize(5)
                 .withBatchTimeout(Duration.ofSeconds(1000))
@@ -799,12 +835,12 @@ public class BatchUpdateTest {
         addTestEntityWithPrimaryKey();
 
         batch = engine.createBatch(batchConfigBuilderSupplier.get()
-                                                             .withName("batchInsertDuplicateFlushWithDBErrorTest")
-                                                             .withBatchSize(numTestEntries + 1)
-                                                             .withBatchTimeout(Duration.ofSeconds(100))
-                                                             .withMaxAwaitTimeShutdown(Duration.ofSeconds(1000))
-                                                             .withBatchListener(batchListener)
-                                                             .build()
+                .withName("batchInsertDuplicateFlushWithDBErrorTest")
+                .withBatchSize(numTestEntries + 1)
+                .withBatchTimeout(Duration.ofSeconds(100))
+                .withMaxAwaitTimeShutdown(Duration.ofSeconds(1000))
+                .withBatchListener(batchListener)
+                .build()
         );
 
         // Add entries to batch, no flush should take place because numTestEntries < batch size and batch timeout is huge
@@ -948,9 +984,9 @@ public class BatchUpdateTest {
      * Helper method to check that the given number of entries appear on the {@link TestBatchListener} failed list and
      * correspond to the duplicate test entries originally added to the batch.
      *
-     * @param batchListener         The mocked batch listener used in the batch.
-     * @param numEntries            The expected number of test entries in the failed list.
-     * @param idx                   The duplicated id.
+     * @param batchListener The mocked batch listener used in the batch.
+     * @param numEntries    The expected number of test entries in the failed list.
+     * @param idx           The duplicated id.
      * @throws InterruptedException If this check is interrupted while waiting.
      */
     private void checkFailedDuplicateEntries(final TestBatchListener batchListener, final int numEntries, final int idx) throws InterruptedException {
@@ -970,12 +1006,12 @@ public class BatchUpdateTest {
             final ObjectAssert<BatchEntry> batchEntryAssert = assertThat(failedEntries.get(i));
 
             batchEntryAssert.extracting(BatchEntry::getTableName)
-                            .as("Failed entry '%s' should have the correct table name.", i)
-                            .isEqualTo("TEST");
+                    .as("Failed entry '%s' should have the correct table name.", i)
+                    .isEqualTo("TEST");
 
             batchEntryAssert.extracting(BatchEntry::getEntityEntry)
-                            .as("Failed entry '%s' should match the entry added to the batch.", i)
-                            .isEqualTo(getTestEntry(idx));
+                    .as("Failed entry '%s' should match the entry added to the batch.", i)
+                    .isEqualTo(getTestEntry(idx));
         }
     }
 

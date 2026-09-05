@@ -14,29 +14,22 @@
  * limitations under the License.
  */
 
-package com.feedzai.commons.sql.abstraction.engine.impl.abs;
+package com.feedzai.commons.sql.abstraction.engine;
 
 import com.feedzai.commons.sql.abstraction.ddl.DbEntity;
 import com.feedzai.commons.sql.abstraction.ddl.DbFk;
-import com.feedzai.commons.sql.abstraction.engine.AbstractDatabaseEngine;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
 import com.google.common.collect.ImmutableList;
-import mockit.Invocation;
-import mockit.Mock;
-import mockit.MockUp;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
+import org.mockito.ArgumentCaptor;
 
 import java.util.Collection;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
@@ -63,6 +56,14 @@ import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProper
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anySet;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 /**
  * Tests for foreign keys defined in the entities.
@@ -399,63 +400,43 @@ public class ForeignKeyTest {
                 .build();
 
         engine.addEntity(fkEntity);
-
-        final LinkedList<String> fksToDrop = new LinkedList<>();
-        final LinkedList<DbFk> fksToAdd = new LinkedList<>();
-
-        /*
-         The following lines implement a workaround for bugs #703 and #705 in JMockit.
-         We need to capture the calls to the methods "addFks" and "dropFks", but JMockit has problems with overridden
-          methods, which is the case in the CockroachDBEngine. Since the super method is called in the implementation,
-          as a workaround we set the super class to be mocked instead (PostgreSqlEngine).
-         */
-        Class<?> dbEngineClassToMock = engine.getClass();
-        while (dbEngineClassToMock.getSuperclass() != AbstractDatabaseEngine.class) {
-            dbEngineClassToMock = dbEngineClassToMock.getSuperclass();
-        }
-
-        new MockUp<AbstractDatabaseEngine>(dbEngineClassToMock) {
-            @Mock
-            protected void dropFks(final Invocation inv, final String table, final Set<String> fks) {
-                fksToDrop.addAll(fks);
-                inv.proceed();
-            }
-
-            @Mock
-            protected void addFks(final Invocation inv, final DbEntity entity, final Set<DbFk> fks) {
-                fksToAdd.addAll(fks);
-                inv.proceed();
-            }
-        };
+        AbstractDatabaseEngine testEngine = (AbstractDatabaseEngine) spy(this.engine);
+        final ArgumentCaptor<Set<DbFk>> addCaptor1 = ArgumentCaptor.forClass(Set.class);
+        final ArgumentCaptor<Set<String>> dropCaptor1 = ArgumentCaptor.forClass(Set.class);
 
         // Update 1: the entity has no changes, but since the schema policy is 'drop-create'
         // the table will be created again along with foreign keys
-        engine.updateEntity(fkEntity);
+        testEngine.updateEntity(fkEntity);
 
-        assertThat(fksToDrop)
-                .as("When updating an entity with 'drop-create', it is first dropped along with its constraints, no need to drop FKs.")
-                .isEmpty();
-        assertThat(fksToAdd)
+        verify(testEngine, never()
+                .description("When updating an entity with 'drop-create', it is first dropped along with its constraints, no need to drop FKs."))
+                .dropFks(anyString(), anySet());
+        verify(testEngine, times(1)).addFks(any(DbEntity.class), addCaptor1.capture());
+        assertThat(addCaptor1.getValue())
                 .as("When updating an entity with 'drop-create', it is first dropped and then created, so the FKs need to be created as well.")
                 .containsExactly(fk1);
 
-        fksToAdd.clear();
 
         // PDB property SCHEMA_POLICY must not be drop-create, otherwise the entity
         // will be dropped and the update of the FKs isn't properly tested.
         engine.close();
         properties.setProperty(SCHEMA_POLICY, "create");
         engine = DatabaseFactory.getConnection(properties);
+        testEngine = (AbstractDatabaseEngine) spy(this.engine);
 
         // Update 2: the entity has no changes, so with schema policy is 'create' nothing should be done
-        engine.updateEntity(fkEntity);
+        testEngine.updateEntity(fkEntity);
 
-        assertThat(fksToDrop)
+        verify(testEngine, times(1)).dropFks(anyString(), dropCaptor1.capture());
+        verify(testEngine, times(1)).addFks(any(DbEntity.class), addCaptor1.capture());
+        assertThat(dropCaptor1.getValue())
                 .as("When updating an entity with 'create' policy, FKs shouldn't be dropped if the table already matches the entity.")
                 .isEmpty();
-        assertThat(fksToAdd)
+        assertThat(addCaptor1.getValue())
                 .as("When updating an entity with 'create' policy, no FKs should be added if the table already matches the entity.")
                 .isEmpty();
+
+        reset(testEngine);
 
         fkEntity = fkEntity.newBuilder()
                 .clearFks()
@@ -463,12 +444,14 @@ public class ForeignKeyTest {
                 .build();
 
         // Update 3: the foreign key has been replaced in the entity, old one should be removed and the new one added
-        engine.updateEntity(fkEntity);
+        testEngine.updateEntity(fkEntity);
 
-        assertThat(fksToDrop)
+        verify(testEngine, times(1)).dropFks(anyString(), dropCaptor1.capture());
+        verify(testEngine, times(1)).addFks(any(DbEntity.class), addCaptor1.capture());
+        assertThat(dropCaptor1.getValue())
                 .as("When updating an entity by replacing a FK, the old FK should be dropped.")
                 .hasSize(1);
-        assertThat(fksToAdd)
+        assertThat(addCaptor1.getValue())
                 .as("When updating an entity by replacing a FK, the new FK should be added.")
                 .containsExactly(fk2);
     }

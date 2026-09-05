@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.feedzai.commons.sql.abstraction.engine.impl.abs;
+package com.feedzai.commons.sql.abstraction.engine;
 
 import com.feedzai.commons.sql.abstraction.ddl.AlterColumn;
 import com.feedzai.commons.sql.abstraction.ddl.DbColumn;
@@ -34,17 +34,6 @@ import com.feedzai.commons.sql.abstraction.dml.dialect.Dialect;
 import com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder;
 import com.feedzai.commons.sql.abstraction.dml.result.ResultColumn;
 import com.feedzai.commons.sql.abstraction.dml.result.ResultIterator;
-import com.feedzai.commons.sql.abstraction.engine.AbstractDatabaseEngine;
-import com.feedzai.commons.sql.abstraction.engine.ConnectionResetException;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineDriver;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineRuntimeException;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseFactoryException;
-import com.feedzai.commons.sql.abstraction.engine.MappedEntity;
-import com.feedzai.commons.sql.abstraction.engine.NameAlreadyExistsException;
-import com.feedzai.commons.sql.abstraction.engine.OperationNotSupportedRuntimeException;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.BlobTest;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
@@ -52,11 +41,6 @@ import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
 import com.feedzai.commons.sql.abstraction.exceptions.DatabaseEngineUniqueConstraintViolationException;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
-import mockit.Expectations;
-import mockit.Invocation;
-import mockit.Mock;
-import mockit.MockUp;
-import mockit.Verifications;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.api.SoftAssertions;
 import org.assertj.core.data.Offset;
@@ -82,7 +66,6 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -173,6 +156,11 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeFalse;
 import static org.junit.Assume.assumeTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 /**
  * @author Rui Vilao (rui.vilao@feedzai.com)
@@ -716,22 +704,18 @@ public class EngineGeneralTest {
      */
     @Test
     public void batchInsertRollback() throws DatabaseEngineException {
-        final CountDownLatch latch = new CountDownLatch(1);
-
         final DbEntity entity = dbEntity()
                 .name("TEST")
                 .addColumn("COL1", INT)
                 .build();
 
-        new MockUp<AbstractDatabaseEngine>() {
-            @Mock
-            public synchronized void flush(final Invocation invocation) throws DatabaseEngineException {
-                if (latch.getCount() == 1) {
-                    throw new DatabaseEngineException("");
-                }
-                invocation.proceed();
-            }
-        };
+        this.engine = spy(this.engine);
+
+        doThrow(new DatabaseEngineException("test exception"))
+                // Only fail first time, then use real method.
+                .doCallRealMethod()
+                .when(this.engine)
+                .flush();
 
         DatabaseEngineException expectedException = null;
 
@@ -755,7 +739,6 @@ public class EngineGeneralTest {
         // Ensure we had an exception and therefore we didn't insert anything on the DB and that we cleared the batches.
         assertNotNull("DB returned exception when flushing", expectedException);
 
-        latch.countDown();
         engine.beginTransaction();
         engine.flush();
         engine.commit();
@@ -4213,15 +4196,10 @@ public class EngineGeneralTest {
         engine.addEntity(buildEntity("ENTITY-1"));
         engine.addEntity(buildEntity("ENTITY-2"));
 
-        // Force invocation counting to start here
-        new Expectations(engine) {};
-
+        final DatabaseEngine engine = spy(this.engine);
         engine.close();
 
-        new Verifications() {{
-            engine.dropEntity((DbEntity) any); times = 2;
-        }};
-
+        verify(engine, times(2)).dropEntity(any(DbEntity.class));
     }
 
     /**

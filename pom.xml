@@ -31,17 +31,6 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.source>1.8</project.source>
-
-        <default.test.cmdArgs>
-            -javaagent:"${settings.localRepository}"/org/jmockit/jmockit/${jmockit.version}/jmockit-${jmockit.version}.jar
-            -Djdk.attach.allowAttachSelf
-        </default.test.cmdArgs>
-
-        <jmockit.version>1.49</jmockit.version>
-
-        <maven-source-plugin.version>3.4.0</maven-source-plugin.version>
-        <maven-gpg-plugin.version>3.2.8</maven-gpg-plugin.version>
-        <central-publishing-maven-plugin.version>0.12.0</central-publishing-maven-plugin.version>
     </properties>
 
     <developers>
@@ -85,19 +74,22 @@
                 <version>13.6.3.jre8</version>
             </dependency>
             <dependency>
-                <groupId>org.jmockit</groupId>
-                <artifactId>jmockit</artifactId>
-                <version>${jmockit.version}</version>
+                <groupId>org.mockito</groupId>
+                <artifactId>mockito-inline</artifactId>
+                <version>4.2.0</version>
+                <scope>test</scope>
             </dependency>
             <dependency>
                 <groupId>junit</groupId>
                 <artifactId>junit</artifactId>
                 <version>4.13.2</version>
+                <scope>test</scope>
             </dependency>
             <dependency>
                 <groupId>org.assertj</groupId>
                 <artifactId>assertj-core</artifactId>
                 <version>3.27.7</version>
+                <scope>test</scope>
             </dependency>
             <dependency>
                 <groupId>org.awaitility</groupId>
@@ -190,13 +182,13 @@
             <artifactId>jcc</artifactId>
             <scope>provided</scope>
         </dependency>
-        <!-- JMockit -->
+
+        <!-- Test libs: Mockito, Junit, AssertJ -->
         <dependency>
-            <groupId>org.jmockit</groupId>
-            <artifactId>jmockit</artifactId>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-inline</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- Junit + AssertJ -->
         <dependency>
             <groupId>junit</groupId>
             <artifactId>junit</artifactId>
@@ -290,7 +282,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-source-plugin</artifactId>
-                    <version>${maven-source-plugin.version}</version>
+                    <version>3.4.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -351,7 +343,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-gpg-plugin</artifactId>
-                    <version>${maven-gpg-plugin.version}</version>
+                    <version>3.2.8</version>
                 </plugin>
             </plugins>
         </pluginManagement>
@@ -375,7 +367,6 @@
                     <systemProperties>
                         <instances>h2</instances>
                     </systemProperties>
-                    <argLine>${default.test.cmdArgs}</argLine>
                 </configuration>
             </plugin>
             <plugin>
@@ -477,7 +468,7 @@
                     <plugin>
                         <groupId>org.sonatype.central</groupId>
                         <artifactId>central-publishing-maven-plugin</artifactId>
-                        <version>${central-publishing-maven-plugin.version}</version>
+                        <version>0.12.0</version>
                         <extensions>true</extensions>
                         <configuration>
                             <publishingServerId>central</publishingServerId>
@@ -840,7 +831,7 @@
                              The following line is a workaround for "ORA-01882: timezone region not found"
                              that occurs when the Oracle DB server doesn't have the system timezone
                              -->
-                            <argLine>${default.test.cmdArgs} -Doracle.jdbc.timezoneAsRegion=false</argLine>
+                            <argLine>-Doracle.jdbc.timezoneAsRegion=false</argLine>
                             <systemProperties>
                                 <instances>oracle</instances>
                             </systemProperties>
