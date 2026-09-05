@@ -91,7 +91,7 @@ public class DatabaseTestUtil {
         final String databases = System.getProperty(INSTANCES);
 
         if (StringUtils.isBlank(databases)) {
-            return ImmutableSet.of();
+            return ImmutableSet.of("h2");
         }
 
         return ImmutableSet.copyOf(databases.split("\\s*,\\s*"));
