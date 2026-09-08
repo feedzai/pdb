@@ -40,7 +40,7 @@ public class DatabaseFactoryTest {
 
     @Parameterized.Parameters
     public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations("oracle");
+        return DatabaseTestUtil.loadConfigurations();
     }
 
     @Parameterized.Parameter
