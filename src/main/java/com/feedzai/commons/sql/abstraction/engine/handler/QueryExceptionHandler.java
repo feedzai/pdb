@@ -17,19 +17,20 @@
 package com.feedzai.commons.sql.abstraction.engine.handler;
 
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
-import com.feedzai.commons.sql.abstraction.exceptions.DatabaseEngineUniqueConstraintViolationException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineTimeoutException;
 import com.feedzai.commons.sql.abstraction.exceptions.DatabaseEngineRetryableException;
+import com.feedzai.commons.sql.abstraction.exceptions.DatabaseEngineUniqueConstraintViolationException;
 import com.feedzai.commons.sql.abstraction.util.Constants;
 
 import java.sql.BatchUpdateException;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
+import java.util.Optional;
 
 /**
  * A handler that can be used to disambiguate the meaning of an {@link SQLException} thrown when executing a JDBC
  * method.
- *
+ * <p>
  * The methods in this class can be used for example to tell whether an exception is retryable, or more in particular
  * if it is a timeout (which can also be considered retryable).
  *
@@ -41,10 +42,10 @@ public class QueryExceptionHandler {
     /**
      * Indicates if a given exception is a timeout. Logic for this may be driver-specific, so
      * drivers that support query timeouts may have to override this method.
-     *
+     * <p>
      * A timeout exception can also be considered retryable.
      *
-     * @param exception  The exception to check.
+     * @param exception The exception to check.
      * @return {@code true} if the exception is a timeout, {@code false} otherwise.
      */
     public boolean isTimeoutException(final SQLException exception) {
@@ -55,7 +56,7 @@ public class QueryExceptionHandler {
      * Checks if an Exception occurred due to serialization failures in concurrent transactions and may be retried on
      * the client-side.
      *
-     * @param exception  The exception to check.
+     * @param exception The exception to check.
      * @return {@code true} if the exception is retryable, {@code false} otherwise.
      */
     public boolean isRetryableException(final SQLException exception) {
@@ -65,12 +66,14 @@ public class QueryExceptionHandler {
     /**
      * Checks if an Exception occurred due to a unique constraint violation.
      *
-     * @param exception  The exception to check.
+     * @param exception The exception to check.
      * @return {@code true} if the exception is a unique constraint violation, {@code false} otherwise.
      */
     public boolean isUniqueConstraintViolationException(final SQLException exception) {
         if (exception instanceof BatchUpdateException) {
-            return isUniqueConstraintViolationException(exception.getNextException());
+            return Optional.ofNullable(exception.getNextException())
+                    .map(this::isUniqueConstraintViolationException)
+                    .orElse(false);
         } else {
             return Constants.SQL_STATE_UNIQUE_CONSTRAINT_VIOLATION.equals(exception.getSQLState());
         }
