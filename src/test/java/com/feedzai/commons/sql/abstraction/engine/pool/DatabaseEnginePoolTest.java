@@ -15,17 +15,6 @@
  */
 package com.feedzai.commons.sql.abstraction.engine.pool;
 
-import java.sql.Connection;
-import java.util.Collection;
-import java.util.List;
-import java.util.Map;
-import java.util.Properties;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
-
 import com.feedzai.commons.sql.abstraction.ddl.DbEntity;
 import com.feedzai.commons.sql.abstraction.dml.Query;
 import com.feedzai.commons.sql.abstraction.dml.result.ResultColumn;
@@ -33,8 +22,18 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
 import com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+
+import java.sql.Connection;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
 
 import static com.feedzai.commons.sql.abstraction.ddl.DbColumnType.INT;
 import static com.feedzai.commons.sql.abstraction.ddl.DbColumnType.STRING;
@@ -45,17 +44,12 @@ import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.eq;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.k;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.select;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.table;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.RETRY_INTERVAL;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.runners.Parameterized.Parameter;
-import static org.junit.runners.Parameterized.Parameters;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests the {@link DatabaseEnginePool} class.
@@ -63,40 +57,29 @@ import static org.junit.runners.Parameterized.Parameters;
  * @author Francisco Santos (francisco.santos@feedzai.com)
  * @since 2.8.3
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@DatabaseConfigurationSource
 public final class DatabaseEnginePoolTest {
 
     private static final String TEST_TABLE_NAME = "connection_pool_test";
     private static final DbEntity TEST_TABLE =
             dbEntity().name(TEST_TABLE_NAME)
-                      .addColumn("COL1", INT)
-                      .addColumn("COL2", STRING)
-                      .pkFields("COL1")
-                      .build();
+                    .addColumn("COL1", INT)
+                    .addColumn("COL2", STRING)
+                    .pkFields("COL1")
+                    .build();
 
     private DatabaseEnginePool pool;
     private Properties properties;
 
-    @Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
-
     @Parameter
     public DatabaseConfiguration config;
 
-    @Before
+    @BeforeEach
     public void init() throws DatabaseEngineException {
-        this.properties = new Properties() {
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "create");
-                setProperty(RETRY_INTERVAL, "1000");
-            }
-        };
+        this.properties = this.config.toProperties();
+        properties.setProperty(SCHEMA_POLICY, "create");
+        properties.setProperty(RETRY_INTERVAL, "1000");
 
         this.pool = DatabaseEnginePool.getConnectionPool(properties, db -> {
             // load the entity, so we can persist rows during the tests.
@@ -123,7 +106,7 @@ public final class DatabaseEnginePoolTest {
         }
     }
 
-    @After
+    @AfterEach
     public void close() throws DatabaseEngineException {
         if (pool != null) {
             // drop what was created.
@@ -145,7 +128,7 @@ public final class DatabaseEnginePoolTest {
                     db.query(select(all()).from(table(TEST_TABLE_NAME)));
 
             final Map<String, ResultColumn> row = rows.get(0);
-            assertEquals(1, row.get("COL1").toInt().intValue());
+            assertEquals(1, row.get("COL1").toInt());
             assertEquals("lol", row.get("COL2").toString());
         }
     }
@@ -173,7 +156,7 @@ public final class DatabaseEnginePoolTest {
             final List<Map<String, ResultColumn>> rows = db.query(query);
             final Map<String, ResultColumn> row = rows.get(0);
 
-            assertEquals(2, row.get("COL1").toInt().intValue());
+            assertEquals(2, row.get("COL1").toInt());
             assertEquals("rofl", row.get("COL2").toString());
         }
     }
@@ -181,8 +164,8 @@ public final class DatabaseEnginePoolTest {
     /**
      * Check that we can't persist rows without loading the entity as post action.
      */
-    @Test(expected = DatabaseEngineException.class)
-    public void testPersistWithoutLoading() throws DatabaseEngineException {
+    @Test
+    public void testPersistWithoutLoading() {
         try (DatabaseEnginePool pool = DatabaseEnginePool.getConnectionPool(properties)) {
             try (DatabaseEngine db = pool.borrow()) {
                 final EntityEntry build =
@@ -191,7 +174,7 @@ public final class DatabaseEnginePoolTest {
                                 .set("COL2", "rofl")
                                 .build();
 
-                db.persist(TEST_TABLE_NAME, build);
+                assertThrows(DatabaseEngineException.class, () -> db.persist(TEST_TABLE_NAME, build));
             }
         }
     }
@@ -202,9 +185,9 @@ public final class DatabaseEnginePoolTest {
     @Test
     public void testDifferentConnections() {
         try (DatabaseEngine one = pool.borrow(); DatabaseEngine two = pool.borrow()) {
-            assertNotEquals("DatabaseEngine connections must be different.", one, two);
-            assertTrue("DatabaseEngine connection must be alive.", one.checkConnection());
-            assertTrue("DatabaseEngine connection must be alive.", two.checkConnection());
+            assertNotEquals(one, two, "DatabaseEngine connections must be different.");
+            assertTrue(one.checkConnection(), "DatabaseEngine connection must be alive.");
+            assertTrue(two.checkConnection(), "DatabaseEngine connection must be alive.");
         }
     }
 
@@ -228,7 +211,7 @@ public final class DatabaseEnginePoolTest {
                     db.query(select(all()).from(table(TEST_TABLE_NAME)));
 
             final Map<String, ResultColumn> row = rows.get(0);
-            assertEquals(1, row.get("COL1").toInt().intValue());
+            assertEquals(1, row.get("COL1").toInt());
             assertEquals("lol", row.get("COL2").toString());
         } finally {
             if (!connectionPool.isClosed()) {

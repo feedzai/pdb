@@ -23,17 +23,16 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactoryException;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -51,18 +50,15 @@ import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.entry;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.eq;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.select;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.table;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * @author Rui Vilao (rui.vilao@feedzai.com)
  * @since 2.0.0
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass(allowZeroInvocations = true)
+@DatabaseConfigurationSource(vendors = "sqlserver")
 public class SqlServerEngineGeneralTest {
 
     private static final String USER_TABLE = "USER";
@@ -73,34 +69,20 @@ public class SqlServerEngineGeneralTest {
     protected DatabaseEngine engine;
     protected Properties properties;
 
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations("sqlserver");
-    }
-
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
-    @Before
+    @BeforeEach
     public void init() throws DatabaseFactoryException {
-        properties = new Properties() {
-
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "drop-create");
-            }
-        };
+        this.properties = this.config.toProperties();
+        properties.setProperty(SCHEMA_POLICY, "drop-create");
 
         engine = DatabaseFactory.getConnection(properties);
     }
 
     @Test
     public void selectFromWithNoLockTest() throws DatabaseEngineException {
-        DbEntity entity =
-            dbEntity()
+        DbEntity entity = dbEntity()
                 .name("TEST")
                 .addColumn("COL1", INT)
                 .addColumn("COL2", BOOLEAN)
@@ -111,13 +93,12 @@ public class SqlServerEngineGeneralTest {
         engine.addEntity(entity);
 
         engine.query(
-            select(all()).from(table("TEST").withNoLock()));
+                select(all()).from(table("TEST").withNoLock()));
     }
 
     @Test
     public void selectFromWithNoLockQWithAliasTest() throws DatabaseEngineException {
-        DbEntity entity =
-            dbEntity()
+        DbEntity entity = dbEntity()
                 .name("TEST")
                 .addColumn("COL1", INT)
                 .addColumn("COL2", BOOLEAN)
@@ -128,72 +109,72 @@ public class SqlServerEngineGeneralTest {
         engine.addEntity(entity);
 
         engine.query(
-            select(all()).from(table("TEST").alias("ALIAS").withNoLock()));
+                select(all()).from(table("TEST").alias("ALIAS").withNoLock()));
     }
 
     @Test
     public void joinsWithNoLocksTest() throws DatabaseEngineException {
         DbEntity entity = dbEntity()
-            .name(USER_TABLE)
-            .addColumn("COL1", INT, true)
-            .pkFields("COL1").build();
+                .name(USER_TABLE)
+                .addColumn("COL1", INT, true)
+                .pkFields("COL1").build();
 
         engine.addEntity(entity);
 
         entity = dbEntity()
-            .name("ROLE")
-            .addColumn("COL1", INT, true)
-            .pkFields("COL1").build();
+                .name("ROLE")
+                .addColumn("COL1", INT, true)
+                .pkFields("COL1").build();
 
         engine.addEntity(entity);
 
         entity = dbEntity()
-            .name("USER_ROLE")
-            .addColumn("COL1", INT)
-            .addColumn("COL2", INT)
-            .addFk(
-                dbFk()
-                    .addColumn("COL1")
-                    .referencedTable(USER_TABLE)
-                    .addReferencedColumn("COL1")
-                    .build(),
-                dbFk()
-                    .addColumn("COL2")
-                    .referencedTable("ROLE")
-                    .addReferencedColumn("COL1")
-                    .build()
-            )
-            .pkFields("COL1", "COL2").build();
+                .name("USER_ROLE")
+                .addColumn("COL1", INT)
+                .addColumn("COL2", INT)
+                .addFk(
+                        dbFk()
+                                .addColumn("COL1")
+                                .referencedTable(USER_TABLE)
+                                .addReferencedColumn("COL1")
+                                .build(),
+                        dbFk()
+                                .addColumn("COL2")
+                                .referencedTable("ROLE")
+                                .addReferencedColumn("COL1")
+                                .build()
+                )
+                .pkFields("COL1", "COL2").build();
 
         engine.addEntity(entity);
 
         engine.query(
-            select(all()).from(
-                table(USER_TABLE).alias("a").withNoLock()
-                    .innerJoin(table("USER_ROLE").alias("b").withNoLock(), eq(column("a", "COL1"), column("b", "COL1")))
-            )
+                select(all()).from(
+                        table(USER_TABLE).alias("a").withNoLock()
+                                .innerJoin(table("USER_ROLE").alias("b").withNoLock(), eq(column("a", "COL1"), column("b", "COL1")))
+                )
         );
 
         engine.query(
-            select(all()).from(
-                table(USER_TABLE).alias("a").withNoLock()
-                    .innerJoin(table("USER_ROLE").alias("b").withNoLock(), eq(column("a", "COL1"), column("b", "COL1")))
-                    .innerJoin(table("ROLE").alias("c"), eq(column("b", "COL2"), column("c", "COL1")))
-            )
+                select(all()).from(
+                        table(USER_TABLE).alias("a").withNoLock()
+                                .innerJoin(table("USER_ROLE").alias("b").withNoLock(), eq(column("a", "COL1"), column("b", "COL1")))
+                                .innerJoin(table("ROLE").alias("c"), eq(column("b", "COL2"), column("c", "COL1")))
+                )
         );
 
         engine.query(
-            select(all()).from(
-                table(USER_TABLE).alias("a").withNoLock()
-                    .rightOuterJoin(table("USER_ROLE").alias("b").withNoLock(), eq(column("a", "COL1"), column("b", "COL1")))
-            )
+                select(all()).from(
+                        table(USER_TABLE).alias("a").withNoLock()
+                                .rightOuterJoin(table("USER_ROLE").alias("b").withNoLock(), eq(column("a", "COL1"), column("b", "COL1")))
+                )
         );
 
         engine.query(
-            select(all()).from(
-                table(USER_TABLE).alias("a").withNoLock()
-                    .leftOuterJoin(table("USER_ROLE").alias("b").withNoLock(), eq(column("a", "COL1"), column("b", "COL1")))
-            )
+                select(all()).from(
+                        table(USER_TABLE).alias("a").withNoLock()
+                                .leftOuterJoin(table("USER_ROLE").alias("b").withNoLock(), eq(column("a", "COL1"), column("b", "COL1")))
+                )
         );
     }
 
@@ -209,19 +190,19 @@ public class SqlServerEngineGeneralTest {
         engine.addEntity(entity);
 
         final EntityEntry person1Entity = entry()
-                .set(NAME_COLUMN,"Person 1")
+                .set(NAME_COLUMN, "Person 1")
                 .set(AGE_COLUMN, 10)
                 .build();
         engine.persist(USER_TABLE, person1Entity);
 
         final EntityEntry person2Entity = entry()
-                .set(NAME_COLUMN,"Person 2")
+                .set(NAME_COLUMN, "Person 2")
                 .set(AGE_COLUMN, 46)
                 .build();
         engine.persist(USER_TABLE, person2Entity);
 
         final EntityEntry person3Entity = entry()
-                .set(NAME_COLUMN,"Person 3")
+                .set(NAME_COLUMN, "Person 3")
                 .set(AGE_COLUMN, 23)
                 .build();
         engine.persist(USER_TABLE, person3Entity);

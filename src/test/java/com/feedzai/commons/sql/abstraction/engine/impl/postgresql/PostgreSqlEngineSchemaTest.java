@@ -18,12 +18,8 @@ package com.feedzai.commons.sql.abstraction.engine.impl.postgresql;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
 import com.feedzai.commons.sql.abstraction.engine.impl.abs.AbstractEngineSchemaTest;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
-
-import java.util.Collection;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
+import org.junit.jupiter.params.ParameterizedClass;
 
 import static com.feedzai.commons.sql.abstraction.engine.impl.abs.AbstractEngineSchemaTest.Ieee754Support.SUPPORTED;
 
@@ -31,13 +27,9 @@ import static com.feedzai.commons.sql.abstraction.engine.impl.abs.AbstractEngine
  * @author Rafael Marmelo (rafael.marmelo@feedzai.com)
  * @since 2.0.0
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass(allowZeroInvocations = true)
+@DatabaseConfigurationSource(vendors = "postgresql")
 public class PostgreSqlEngineSchemaTest extends AbstractEngineSchemaTest {
-
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations("postgresql");
-    }
 
     @Override
     protected Ieee754Support getIeee754Support() {

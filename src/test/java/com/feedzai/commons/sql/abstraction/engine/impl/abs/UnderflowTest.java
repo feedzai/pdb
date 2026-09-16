@@ -23,15 +23,14 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -39,14 +38,10 @@ import java.util.Properties;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.all;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.select;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.table;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
 import static com.feedzai.commons.sql.abstraction.util.StringUtils.quotize;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * Tests to ensure values less than 1.0e-131 are stored as 0. This is necessary because
@@ -55,10 +50,10 @@ import static org.junit.Assert.assertNotNull;
  * to any database server.
  *
  * @author Paulo Leitao (paulo.leitao@feedzai.com)
- *
  * @since 2.1.4
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@DatabaseConfigurationSource
 public class UnderflowTest {
 
     /*
@@ -78,33 +73,13 @@ public class UnderflowTest {
 
     private DatabaseEngine dbEngine;
 
-    /**
-     * Configurations the test will run with, set them in connection.properties and ensure
-     * they are included in the -Dinstances VM args.
-     *
-     * @return  The configurations under which the test runs.
-     */
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
-
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
-
-    @Before
+    @BeforeEach
     public void createTestTable() throws Exception {
-        // Connect to db
-        Properties dbProps = new Properties() {
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "create-drop");
-            }
-        };
+        final Properties dbProps = this.config.toProperties();
+        dbProps.setProperty(SCHEMA_POLICY, "create-drop");
         dbEngine = DatabaseFactory.getConnection(dbProps);
 
         // Create table
@@ -116,6 +91,11 @@ public class UnderflowTest {
                 .pkFields(PK_COL)
                 .build();
         dbEngine.addEntity(testEntity);
+    }
+
+    @AfterEach
+    public void cleanup() {
+        dbEngine.close();
     }
 
     /**
@@ -137,7 +117,7 @@ public class UnderflowTest {
         String PS_NAME = "MyPS";
         final String ec = dbEngine.escapeCharacter();
         final String insertQuery = "INSERT INTO " + quotize(TEST_TABLE, ec)
-            + "(" + quotize(PK_COL, ec) + ", " + quotize(ERROR_COL, ec) + ", " + quotize(NORMAL_COL, ec) + ") VALUES (?,?,?)";
+                + "(" + quotize(PK_COL, ec) + ", " + quotize(ERROR_COL, ec) + ", " + quotize(NORMAL_COL, ec) + ") VALUES (?,?,?)";
 
         dbEngine.beginTransaction();
         dbEngine.createPreparedStatement(PS_NAME, insertQuery);
@@ -156,7 +136,7 @@ public class UnderflowTest {
         String PS_NAME = "MyPS";
         final String ec = dbEngine.escapeCharacter();
         final String insertQuery = "INSERT INTO " + quotize(TEST_TABLE, ec)
-            + "(" + quotize(PK_COL, ec) + ", " + quotize(ERROR_COL, ec) + ", " + quotize(NORMAL_COL, ec) + ") VALUES (?,?,?)";
+                + "(" + quotize(PK_COL, ec) + ", " + quotize(ERROR_COL, ec) + ", " + quotize(NORMAL_COL, ec) + ") VALUES (?,?,?)";
 
         dbEngine.beginTransaction();
         dbEngine.createPreparedStatement(PS_NAME, insertQuery);
@@ -184,7 +164,7 @@ public class UnderflowTest {
     /**
      * Creates the EntityEntry used in all tests.
      *
-     * @return  The created EntityEntry.
+     * @return The created EntityEntry.
      */
     private EntityEntry getTestEntry() {
         return new EntityEntry.Builder()
@@ -206,10 +186,4 @@ public class UnderflowTest {
         assertEquals(ERROR_VALUE, firstRow.get(ERROR_COL).toDouble(), 1.0e131);
         assertEquals(NORMAL_VALUE, firstRow.get(NORMAL_COL).toDouble(), 0);
     }
-
-    @After
-    public void cleanup() {
-        dbEngine.close();
-    }
-
 }

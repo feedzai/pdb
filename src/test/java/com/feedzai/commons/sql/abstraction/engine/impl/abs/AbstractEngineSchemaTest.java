@@ -34,9 +34,10 @@ import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
 import com.google.common.collect.Sets;
 import org.assertj.core.api.MapAssert;
 import org.assertj.core.data.MapEntry;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
 
 import java.util.List;
 import java.util.Map;
@@ -53,23 +54,17 @@ import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.k;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.select;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.table;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.udf;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
 import static com.feedzai.commons.sql.abstraction.engine.impl.abs.AbstractEngineSchemaTest.Ieee754Support.SUPPORTED_STRINGS;
 import static com.feedzai.commons.sql.abstraction.engine.impl.abs.AbstractEngineSchemaTest.Ieee754Support.UNSUPPORTED;
 import static com.feedzai.commons.sql.abstraction.util.StringUtils.quotize;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.hamcrest.core.Is.is;
-import static org.hamcrest.core.IsNot.not;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotEquals;
-import static org.junit.Assume.assumeThat;
+import static org.assertj.core.api.Assumptions.assumeThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 
 /**
  * @author Rafael Marmelo (rafael.marmelo@feedzai.com)
@@ -79,7 +74,7 @@ public abstract class AbstractEngineSchemaTest {
 
     /**
      * An enumeration of the level of support of IEEE 754 non-number values a {@link DatabaseEngine} provides.
-     *
+     * <p>
      * Values in question: {@link Double#NaN}, {@link Double#NEGATIVE_INFINITY} and {@link Double#POSITIVE_INFINITY}.
      */
     public enum Ieee754Support {
@@ -95,7 +90,7 @@ public abstract class AbstractEngineSchemaTest {
 
         /**
          * IEEE 754 non-number values are supported, even when provided as {@link String}
-         *
+         * <p>
          * Most engines don't support this because the destination column for the values will be numeric, of type
          * {@link com.feedzai.commons.sql.abstraction.ddl.DbColumnType#DOUBLE}.
          */
@@ -106,7 +101,7 @@ public abstract class AbstractEngineSchemaTest {
 
     protected Properties properties;
 
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
     private static final String TABLE_NAME = "TEST_DOUBLE_COLUMN";
@@ -114,26 +109,16 @@ public abstract class AbstractEngineSchemaTest {
     private static final String DBL_COL = "DBL_COL";
     private static final int PK_VALUE = 1;
 
-    @Before
+    @BeforeEach
     public void init() {
-        properties = new Properties() {
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "drop-create");
-                if (config.schema != null) {
-                    setProperty(SCHEMA, config.schema);
-                }
-            }
-        };
+        this.properties = this.config.toProperties();
+        properties.setProperty(SCHEMA_POLICY, "drop-create");
     }
 
     /**
      * This method tells what kind of support the current engine (and the corresponding test class extending this one)
      * has for IEEE 754 non-number values.
-     *
+     * <p>
      * Default is assuming it is {@link Ieee754Support#UNSUPPORTED}, unless otherwise stated by overriding this method.
      *
      * @return the level of {@link Ieee754Support}.
@@ -141,7 +126,6 @@ public abstract class AbstractEngineSchemaTest {
     protected Ieee754Support getIeee754Support() {
         return UNSUPPORTED;
     }
-
 
     /**
      * Gets the test schema to be used in tests that need a schema other than the default/configured.
@@ -166,7 +150,7 @@ public abstract class AbstractEngineSchemaTest {
             defineUDFGetOne(engine);
 
             final List<Map<String, ResultColumn>> query = engine.query(select(udf("GetOne").alias("ONE")));
-            assertEquals("result ok?", 1, (int) query.get(0).get("ONE").toInt());
+            assertEquals(1, query.get(0).get("ONE").toInt(), "result ok?");
         }
     }
 
@@ -188,7 +172,7 @@ public abstract class AbstractEngineSchemaTest {
             defineUDFTimesTwo(engine);
 
             final List<Map<String, ResultColumn>> query = engine.query(select(udf("TimesTwo", k(10)).alias("TIMESTWO")));
-            assertEquals("result ok?", 20, (int) query.get(0).get("TIMESTWO").toInt());
+            assertEquals(20, query.get(0).get("TIMESTWO").toInt(), "result ok?");
         }
     }
 
@@ -199,7 +183,7 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testFetchSize() throws Exception {
-        final DatabaseEngineDriver engineDriver = DatabaseEngineDriver.fromEngine(properties.getProperty(ENGINE));
+        final DatabaseEngineDriver engineDriver = DatabaseEngineDriver.fromEngine(config.engine);
 
         final TestRouter testRouter = new TestRouter(engineDriver.defaultPort());
         testRouter.init();
@@ -249,7 +233,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testPersistNan() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), is(SUPPORTED_STRINGS));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isEqualTo(SUPPORTED_STRINGS);
+
         testPersistSpecialValues("NaN");
     }
 
@@ -259,7 +246,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testPersistNanDouble() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testPersistSpecialValues(Double.NaN);
     }
 
@@ -269,7 +259,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertPSNan() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), is(SUPPORTED_STRINGS));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isEqualTo(SUPPORTED_STRINGS);
+
         testInsertSpecialValuesByPS("NaN");
     }
 
@@ -279,7 +272,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertPSNanDouble() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testInsertSpecialValuesByPS(Double.NaN);
     }
 
@@ -289,7 +285,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertPS2Nan() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), is(SUPPORTED_STRINGS));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isEqualTo(SUPPORTED_STRINGS);
+
         testInsertSpecialValuesByPS2("NaN");
     }
 
@@ -299,7 +298,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertPS2NanDouble() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testInsertSpecialValuesByPS2(Double.NaN);
     }
 
@@ -309,7 +311,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertBatchNan() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), is(SUPPORTED_STRINGS));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isEqualTo(SUPPORTED_STRINGS);
+
         testInsertSpecialValuesByBatch("NaN");
     }
 
@@ -319,7 +324,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertBatchNanDouble() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testInsertSpecialValuesByBatch(Double.NaN);
     }
 
@@ -329,7 +337,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testPersistInfinity() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), is(SUPPORTED_STRINGS));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isEqualTo(SUPPORTED_STRINGS);
+
         testPersistSpecialValues("Infinity");
     }
 
@@ -339,7 +350,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testPersistInfinityDouble() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testPersistSpecialValues(Double.POSITIVE_INFINITY);
     }
 
@@ -349,7 +363,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testPersistInfinityDoubleNegative() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testPersistSpecialValues(Double.NEGATIVE_INFINITY);
     }
 
@@ -359,7 +376,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertPSInfinity() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), is(SUPPORTED_STRINGS));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isEqualTo(SUPPORTED_STRINGS);
+
         testInsertSpecialValuesByPS("Infinity");
     }
 
@@ -369,7 +389,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertPSInfinityDouble() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testInsertSpecialValuesByPS(Double.POSITIVE_INFINITY);
     }
 
@@ -380,7 +403,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertPSInfinityDoubleNegative() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testInsertSpecialValuesByPS(Double.NEGATIVE_INFINITY);
     }
 
@@ -390,7 +416,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertPS2Infinity() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), is(SUPPORTED_STRINGS));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isEqualTo(SUPPORTED_STRINGS);
+
         testInsertSpecialValuesByPS2("Infinity");
     }
 
@@ -400,7 +429,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertPS2InfinityDouble() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testInsertSpecialValuesByPS2(Double.POSITIVE_INFINITY);
     }
 
@@ -410,7 +442,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertPS2InfinityDoubleNegative() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testInsertSpecialValuesByPS2(Double.NEGATIVE_INFINITY);
     }
 
@@ -420,7 +455,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertBatchInfinity() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), is(SUPPORTED_STRINGS));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isEqualTo(SUPPORTED_STRINGS);
+
         testInsertSpecialValuesByBatch("Infinity");
     }
 
@@ -430,7 +468,10 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertBatchInfinityDouble() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testInsertSpecialValuesByBatch(Double.POSITIVE_INFINITY);
     }
 
@@ -440,40 +481,43 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testInsertBatchInfinityDoubleNegative() throws Exception {
-        assumeThat(IEE754_SUPPORT_MESSAGE, getIeee754Support(), not(UNSUPPORTED));
+        assumeThat(getIeee754Support())
+                .as(IEE754_SUPPORT_MESSAGE)
+                .isNotEqualTo(UNSUPPORTED);
+
         testInsertSpecialValuesByBatch(Double.NEGATIVE_INFINITY);
     }
 
     /**
      * The 'randomString' is not a special value for the BINARY_DOUBLE type so it should throw an error.
      */
-    @Test(expected = Exception.class)
-    public void testPersistRandomValuesDoNoWorkInBinaryDoubleColumn() throws Exception {
-        testPersistSpecialValues("randomString");
+    @Test
+    public void testPersistRandomValuesDoNoWorkInBinaryDoubleColumn() {
+        assertThrowsExactly(DatabaseEngineException.class, () -> testPersistSpecialValues("randomString"));
     }
 
     /**
      * The 'randomString' is not a special value for the BINARY_DOUBLE type so it should throw an error.
      */
-    @Test(expected = Exception.class)
-    public void testInsertPSRandomValuesDoNoWorkInBinaryDoubleColumn() throws Exception {
-        testInsertSpecialValuesByPS("randomString");
+    @Test
+    public void testInsertPSRandomValuesDoNoWorkInBinaryDoubleColumn() {
+        assertThrowsExactly(DatabaseEngineException.class, () -> testInsertSpecialValuesByPS("randomString"));
     }
 
     /**
      * The 'randomString' is not a special value for the BINARY_DOUBLE type so it should throw an error.
      */
-    @Test(expected = Exception.class)
-    public void testInsertPS2RandomValuesDoNoWorkInBinaryDoubleColumn() throws Exception {
-        testInsertSpecialValuesByPS2("randomString");
+    @Test
+    public void testInsertPS2RandomValuesDoNoWorkInBinaryDoubleColumn() {
+        assertThrowsExactly(DatabaseEngineException.class, () -> testInsertSpecialValuesByPS2("randomString"));
     }
 
     /**
      * The 'randomString' is not a special value for the BINARY_DOUBLE type so it should throw an error.
      */
-    @Test(expected = Exception.class)
-    public void testInsertBatchRandomValuesDoNoWorkInBinaryDoubleColumn() throws Exception {
-        testInsertSpecialValuesByBatch("randomString");
+    @Test
+    public void testInsertBatchRandomValuesDoNoWorkInBinaryDoubleColumn() {
+        assertThrowsExactly(DatabaseEngineException.class, () -> testInsertSpecialValuesByBatch("randomString"));
     }
 
     /**
@@ -533,7 +577,7 @@ public abstract class AbstractEngineSchemaTest {
         final String PSName = "PS_DUMMY";
         final String ec = engine.escapeCharacter();
         final String preparedStatementQuery = "INSERT INTO " + quotize(TABLE_NAME, ec) +
-            "(" + quotize(ID_COL, ec) + ", " + quotize(DBL_COL, ec) + ") VALUES (?,?)";
+                "(" + quotize(ID_COL, ec) + ", " + quotize(DBL_COL, ec) + ") VALUES (?,?)";
 
         try {
             final DbEntity entity = createSpecialValuesEntity();
@@ -597,7 +641,7 @@ public abstract class AbstractEngineSchemaTest {
 
         final Set<String> result = runAllowColumnDropCheck(defaultAllowColumnDropProperties, false);
         // confirm that column is not dropped because default ALLOW_COLUMN_DROP is false.
-        assertEquals("Check that a select star query returns both columns", Sets.newHashSet(ID_COL, DBL_COL), result);
+        assertEquals(Sets.newHashSet(ID_COL, DBL_COL), result, "Check that a select star query returns both columns");
     }
 
     /**
@@ -617,7 +661,7 @@ public abstract class AbstractEngineSchemaTest {
 
         final Set<String> result = runAllowColumnDropCheck(allowColumnDropProperties, true);
         // confirm that the column is dropped.
-        assertEquals("Check that a select star query returns only ID_COL columns", Sets.newHashSet(ID_COL), result);
+        assertEquals(Sets.newHashSet(ID_COL), result, "Check that a select star query returns only ID_COL columns");
     }
 
     /**
@@ -632,8 +676,7 @@ public abstract class AbstractEngineSchemaTest {
                                                 final boolean expectedAllowColumnDrop) throws Exception {
         final DatabaseEngine engine = DatabaseFactory.getConnection(properties);
 
-        assertEquals("allowColumnDrop doesn't have the expected value",
-                expectedAllowColumnDrop, engine.getProperties().allowColumnDrop());
+        assertEquals(expectedAllowColumnDrop, engine.getProperties().allowColumnDrop(), "allowColumnDrop doesn't have the expected value");
 
         // guarantee that is deleted and doesn't come from previous tests.
         final DbEntity entity = createSpecialValuesEntity();
@@ -678,19 +721,19 @@ public abstract class AbstractEngineSchemaTest {
      */
     @Test
     public void testCreateSameEntityDifferentSchemas() throws DatabaseEngineException, DatabaseFactoryException {
-        assertNotEquals("Other 'test schema' and original schema should be different", config.schema, getTestSchema());
+        Assertions.assertNotEquals(config.schema, getTestSchema(), "Other 'test schema' and original schema should be different");
 
         final DbEntity entity = dbEntity()
-            .name("TEST1")
-            .addColumn("COL1", INT)
-            .pkFields("COL1")
-            .build();
+                .name("TEST1")
+                .addColumn("COL1", INT)
+                .pkFields("COL1")
+                .build();
 
         final DbEntity otherEntity = dbEntity()
-            .name("TEST2")
-            .addColumn("COL1", INT)
-            .pkFields("COL1")
-            .build();
+                .name("TEST2")
+                .addColumn("COL1", INT)
+                .pkFields("COL1")
+                .build();
 
         dropCreateTestSchema();
 
@@ -703,27 +746,27 @@ public abstract class AbstractEngineSchemaTest {
             originalEngine.dropEntity(otherEntity);
 
             checkEntity("* Asserting test1 table is not present in any schema...",
-                entity, originalEngine, otherEngine, false, false);
+                    entity, originalEngine, otherEngine, false, false);
 
             originalEngine.addEntity(entity);
             checkEntity("* Created test1 table in original schema - asserting it is there and not in the other schema...",
-                entity, originalEngine, otherEngine, true, false);
+                    entity, originalEngine, otherEngine, true, false);
 
             otherEngine.addEntity(entity);
             checkEntity("* Created test1 table in other schema - asserting it is there and still is in the original schema...",
-                entity, originalEngine, otherEngine, true, true);
+                    entity, originalEngine, otherEngine, true, true);
 
             otherEngine.addEntity(otherEntity);
             checkEntity("* Created test2 table in other schema - asserting it is there and not in the original schema...",
-                otherEntity, originalEngine, otherEngine, false, true);
+                    otherEntity, originalEngine, otherEngine, false, true);
 
             otherEngine.dropEntity(entity);
             checkEntity("* Dropped test1 table in other schema - asserting it is not there, but is still in the original schema...",
-                entity, originalEngine, otherEngine, true, false);
+                    entity, originalEngine, otherEngine, true, false);
 
             originalEngine.dropEntity(entity);
             checkEntity("* Dropped test1 table in original schema - asserting it is not present in any schema...",
-                entity, originalEngine, otherEngine, false, false);
+                    entity, originalEngine, otherEngine, false, false);
         }
     }
 
@@ -817,7 +860,7 @@ public abstract class AbstractEngineSchemaTest {
         }
         final List<Map<String, ResultColumn>> dbl = engine.query(select(column(DBL_COL)).from(table(entityName)));
         final ResultColumn result = dbl.get(0).get(DBL_COL);
-        assertEquals("Should be equal to '" + columnValue + "'. But was: " + result.toString(), columnValue, result.toString());
+        assertEquals(columnValue, result.toString(), "Should be equal to '" + columnValue + "'. But was: " + result.toString());
     }
 
     /**
@@ -830,7 +873,7 @@ public abstract class AbstractEngineSchemaTest {
     protected void checkResultDouble(final DatabaseEngine engine, final String entityName, final double columnValue) throws DatabaseEngineException {
         final List<Map<String, ResultColumn>> dbl = engine.query(select(column(DBL_COL)).from(table(entityName)));
         final ResultColumn result = dbl.get(0).get(DBL_COL);
-        assertEquals("Should be equal to '" + columnValue + "'. But was: " + result.toString(), columnValue, result.toDouble(), 0);
+        assertEquals(columnValue, result.toDouble(), 0, "Should be equal to '" + columnValue + "'. But was: " + result.toString());
     }
 
     /**
@@ -870,7 +913,7 @@ public abstract class AbstractEngineSchemaTest {
 
     /**
      * Defines the UDF "TimesTwo" in the database engine.
-     *
+     * <p>
      * This UDF is supposed to be created in the {@link #getTestSchema() test schema} (if the database supports it).
      *
      * @param engine The database engine.
@@ -894,7 +937,7 @@ public abstract class AbstractEngineSchemaTest {
 
     /**
      * Creates a schema in the database.
-     *
+     * <p>
      * This method is expected to create the necessary permissions for the current user and/or the user associated
      * with the schema to login and create tables in it.
      *

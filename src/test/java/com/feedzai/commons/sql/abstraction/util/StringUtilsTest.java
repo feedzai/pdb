@@ -16,13 +16,13 @@
 package com.feedzai.commons.sql.abstraction.util;
 
 import com.google.common.base.Charsets;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * Tests functions from {@link StringUtils}.
@@ -36,9 +36,8 @@ public class StringUtilsTest {
      */
     @Test
     public void quotize() {
-        assertEquals("Quotizing a string should add double quotes",
-                "\"string\"",
-                StringUtils.quotize("string"));
+        assertEquals("\"string\"", StringUtils.quotize("string"),
+                "Quotizing a string should add double quotes");
     }
 
     /**
@@ -46,9 +45,8 @@ public class StringUtilsTest {
      */
     @Test
     public void singleQuotize() {
-        assertEquals("SingleQuotizing a string should add single quotes",
-                "'string'",
-                StringUtils.singleQuotize("string"));
+        assertEquals("'string'", StringUtils.singleQuotize("string"),
+                "SingleQuotizing a string should add single quotes");
     }
 
     /**
@@ -58,21 +56,16 @@ public class StringUtilsTest {
     public void md5() {
         final String hash = "b45cffe084dd3d20d928bee85e7b0f21";
 
-        assertEquals("md5 should create the right output",
-                hash,
-                StringUtils.md5("string"));
+        assertEquals(hash, StringUtils.md5("string"), "md5 should create the right output");
 
-        assertEquals("md5 should create the right output when max size is below hash size",
-                hash.substring(0, hash.length() - 1),
-                StringUtils.md5("string", hash.length() - 1));
+        assertEquals(hash.substring(0, hash.length() - 1), StringUtils.md5("string", hash.length() - 1),
+                "md5 should create the right output when max size is below hash size");
 
-        assertEquals("md5 should create the right output when max size equals hash size",
-                hash,
-                StringUtils.md5("string", hash.length()));
+        assertEquals(hash, StringUtils.md5("string", hash.length()),
+                "md5 should create the right output when max size equals hash size");
 
-        assertEquals("md5 should create the right output when max size is above hash size",
-                hash,
-                StringUtils.md5("string", hash.length() + 1));
+        assertEquals(hash, StringUtils.md5("string", hash.length() + 1),
+                "md5 should create the right output when max size is above hash size");
     }
 
     /**
@@ -84,9 +77,8 @@ public class StringUtilsTest {
     public void readStringTest() throws IOException {
         String string = "Lorem ipsum dolor sit amet, consectetur adipiscing elit.";
 
-        assertEquals("readString should get the whole input",
-                string,
-                StringUtils.readString(new ByteArrayInputStream(string.getBytes(Charsets.US_ASCII))));
+        assertEquals(string, StringUtils.readString(new ByteArrayInputStream(string.getBytes(Charsets.US_ASCII))),
+                "readString should get the whole input");
     }
 
     /**
@@ -94,7 +86,7 @@ public class StringUtilsTest {
      */
     @Test
     public void escapeSqlNull() {
-        assertNull("escapeSql should handle null", StringUtils.escapeSql(null));
+        assertNull(StringUtils.escapeSql(null), "escapeSql should handle null");
     }
 
 
@@ -103,8 +95,7 @@ public class StringUtilsTest {
      */
     @Test
     public void escapeSql() {
-        assertEquals("escapeSql should handle single-quotes",
-                "McHale''s Navy",
-                StringUtils.escapeSql("McHale's Navy"));
+        assertEquals("McHale''s Navy", StringUtils.escapeSql("McHale's Navy"),
+                "escapeSql should handle single-quotes");
     }
 }

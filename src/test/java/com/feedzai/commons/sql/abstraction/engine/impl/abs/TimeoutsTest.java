@@ -20,17 +20,16 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineDriver;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactoryException;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 
 import java.io.IOException;
 import java.sql.DriverManager;
 import java.time.Duration;
-import java.util.Collection;
 import java.util.Properties;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -41,26 +40,25 @@ import java.util.concurrent.TimeUnit;
 
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.CHECK_CONNECTION_TIMEOUT;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.LOGIN_TIMEOUT;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SOCKET_TIMEOUT;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.awaitility.Awaitility.await;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assume.assumeTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Test the correct behavior of the PDB properties for timeouts.
  *
  * @author José Fidalgo
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@DatabaseConfigurationSource
 public class TimeoutsTest {
 
     /**
@@ -86,7 +84,7 @@ public class TimeoutsTest {
 
     /**
      * The tolerance to use when checking timeouts.
-     *
+     * <p>
      * This is needed because the drivers may take a few milliseconds after the set timeout value to effectively return;
      * some other databases may take double the amount or more of time configured, because they consider login timeout
      * separately from connection timeout when first establishing a connection to the DB.
@@ -105,46 +103,34 @@ public class TimeoutsTest {
      */
     private TestRouter testRouter;
 
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
-
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
-    @Before
+    @BeforeEach
     public void setupTest() throws IOException {
         assertThat(SOCKET_TIMEOUT_SECONDS)
                 .as("This test should be configured with a socket timeout greater than login timeout (plus timeout tolerance)")
                 .isGreaterThan(LOGIN_TIMEOUT_SECONDS + TIMEOUT_TOLERANCE_SECONDS);
 
-        dbProps = new Properties() {
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "create-drop");
-                put(LOGIN_TIMEOUT, LOGIN_TIMEOUT_SECONDS);
-                put(SOCKET_TIMEOUT, SOCKET_TIMEOUT_SECONDS);
-                put(CHECK_CONNECTION_TIMEOUT, CHECK_CONNECTION_TIMEOUT_SECONDS);
-            }
-        };
+        this.dbProps = this.config.toProperties();
+        dbProps.setProperty(SCHEMA_POLICY, "create-drop");
+        dbProps.put(LOGIN_TIMEOUT, LOGIN_TIMEOUT_SECONDS);
+        dbProps.put(SOCKET_TIMEOUT, SOCKET_TIMEOUT_SECONDS);
+        dbProps.put(CHECK_CONNECTION_TIMEOUT, CHECK_CONNECTION_TIMEOUT_SECONDS);
 
         final DatabaseEngineDriver engine = DatabaseEngineDriver.fromEngine(dbProps.getProperty(ENGINE));
 
         // For H2 there is a socket timeout property but it must be defined as a system property, before the driver
         // is loaded: see org.h2.engine.SysProperties
         assumeTrue(
-            "H2 engine doesn't support setting timeouts, tests will be skipped",
-            engine != DatabaseEngineDriver.H2 && engine != DatabaseEngineDriver.H2V2
+                engine != DatabaseEngineDriver.H2 && engine != DatabaseEngineDriver.H2V2,
+                "H2 engine doesn't support setting timeouts, tests will be skipped"
         );
 
         testRouter = new TestRouter(engine.defaultPort());
     }
 
-    @After
+    @AfterEach
     public void cleanResources() {
         if (testRouter != null) {
             testRouter.close();
@@ -166,27 +152,28 @@ public class TimeoutsTest {
         // Some engines (e.g. mysql) set the network timeout asynchronously.
         await("await network timeout set")
                 .atMost(Duration.ofSeconds(5))
-                .untilAsserted(() -> assertEquals("Is the socket timeout of the DB connection the expected?",
-                        TimeUnit.SECONDS.toMillis(SOCKET_TIMEOUT_SECONDS), de.getConnection().getNetworkTimeout())
+                .untilAsserted(() -> assertEquals(
+                        TimeUnit.SECONDS.toMillis(SOCKET_TIMEOUT_SECONDS),
+                        de.getConnection().getNetworkTimeout(),
+                        "Is the socket timeout of the DB connection the expected?")
                 );
 
-        assertEquals("Is the login timeout of the DB connection the expected?", LOGIN_TIMEOUT_SECONDS, loginTimeoutInSeconds);
-        assertEquals("Is the check connection timeout of the DB connection the expected?",
-                CHECK_CONNECTION_TIMEOUT_SECONDS, checkConnectionTimeoutInSec);
+        assertEquals(LOGIN_TIMEOUT_SECONDS, loginTimeoutInSeconds,
+                "Is the login timeout of the DB connection the expected?");
+        assertEquals(CHECK_CONNECTION_TIMEOUT_SECONDS, checkConnectionTimeoutInSec,
+                "Is the check connection timeout of the DB connection the expected?");
     }
 
     /**
      * Tests if the timeout settings are invalid a exception is thrown.
-     *
-     * @throws Exception if the invalid config were detected.
      */
-    @Test(expected = DatabaseFactoryException.class)
-    public void testInvalidTimeoutsConfigured() throws Exception {
+    @Test
+    public void testInvalidTimeoutsConfigured() {
         final Properties invalidProperties = new Properties();
         invalidProperties.putAll(this.dbProps);
         invalidProperties.put(SOCKET_TIMEOUT, 1);
 
-        DatabaseFactory.getConnection(invalidProperties);
+        assertThrows(DatabaseFactoryException.class, () -> DatabaseFactory.getConnection(invalidProperties));
     }
 
     /**
@@ -207,7 +194,7 @@ public class TimeoutsTest {
     /**
      * Tests that after a connection with the DB server has been successfully established, if that connection is broken
      * a given action returns in a timely fashion (with an Exception), according to the configured socket timeout.
-     *
+     * <p>
      * In this test the action performed is {@link DatabaseEngine#checkConnection()}.
      * The connection between the test DB engine and the DB server is broken <strong>without being closed</strong>
      * (this may happen for example when a load balancer changes the connections to a DB server without closing the old
@@ -226,7 +213,8 @@ public class TimeoutsTest {
                 .get(LOGIN_TIMEOUT_SECONDS + TIMEOUT_TOLERANCE_SECONDS, TimeUnit.SECONDS);
 
         Future<Boolean> connCheckFuture = executor.submit((Callable<Boolean>) dbEngine::checkConnection);
-        assertTrue("PDB should be connected to the DB server", connCheckFuture.get(LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertTrue(connCheckFuture.get(LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                "PDB should be connected to the DB server");
 
         testRouter.breakConnections();
 
@@ -241,15 +229,15 @@ public class TimeoutsTest {
                 .as("Connection check should only timeout after at least %d seconds", SOCKET_TIMEOUT_SECONDS)
                 .isNotDone();
 
-        assertFalse("After breaking connection, PDB should detect that it is not connected to the DB server",
-                connCheckFuture.get(SOCKET_TIMEOUT_SECONDS - LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertFalse(connCheckFuture.get(SOCKET_TIMEOUT_SECONDS - LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                "After breaking connection, PDB should detect that it is not connected to the DB server");
     }
 
     /**
      * Tests that after a connection with the DB server has been successfully established, if that connection is broken
      * a given action returns in a timely fashion (with an Exception), according to the configured connection check
      * timeout.
-     *
+     * <p>
      * This test is similar to {@link #testNetworkTimeout()} but it introduces a new configuration for the
      * {@link DatabaseEngine#checkConnection()}.
      */
@@ -264,11 +252,11 @@ public class TimeoutsTest {
                 .get(LOGIN_TIMEOUT_SECONDS + TIMEOUT_TOLERANCE_SECONDS, TimeUnit.SECONDS);
 
         Future<Boolean> connCheckFuture = executor.submit((Callable<Boolean>) dbEngine::checkConnection);
-        assertTrue("PDB should be connected to the DB server", connCheckFuture.get(LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertTrue(connCheckFuture.get(LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                "PDB should be connected to the DB server");
 
-        assertEquals("Socket timeout should remain the same.",
-                TimeUnit.SECONDS.toMillis(SOCKET_TIMEOUT_SECONDS),
-                dbEngine.getConnection().getNetworkTimeout());
+        assertEquals(TimeUnit.SECONDS.toMillis(SOCKET_TIMEOUT_SECONDS), dbEngine.getConnection().getNetworkTimeout(),
+                "Socket timeout should remain the same.");
 
         testRouter.breakConnections();
 
@@ -283,7 +271,7 @@ public class TimeoutsTest {
                 .as("Connection check should only timeout after at least %d seconds", CHECK_CONNECTION_TIMEOUT_SECONDS)
                 .isNotDone();
 
-        assertFalse("PDB should detect that it is not connected to the server before the socket timeout",
-                connCheckFuture.get(CHECK_CONNECTION_TIMEOUT_SECONDS - LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertFalse(connCheckFuture.get(CHECK_CONNECTION_TIMEOUT_SECONDS - LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                "PDB should detect that it is not connected to the server before the socket timeout");
     }
 }

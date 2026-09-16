@@ -27,15 +27,14 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
 import com.feedzai.commons.sql.abstraction.engine.NameAlreadyExistsException;
 import com.feedzai.commons.sql.abstraction.engine.impl.PostgreSqlEngine;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -48,17 +47,11 @@ import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.lit;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.select;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.table;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.update;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
-import static org.hamcrest.core.AnyOf.anyOf;
-import static org.hamcrest.core.Is.is;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertThat;
-import static org.junit.Assert.fail;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for JSON columns.
@@ -66,8 +59,9 @@ import static org.junit.Assert.fail;
  * @author Paulo Leitao (paulo.leitao@feedzai.com)
  * @since 2.1.6
  */
-@RunWith(Parameterized.class)
-public class JSonTest {
+@ParameterizedClass
+@DatabaseConfigurationSource
+public class JsonTest {
 
     /*
      * Test table properties, a table with a PK and a json column.
@@ -85,33 +79,13 @@ public class JSonTest {
 
     private DatabaseEngine dbEngine;
 
-    /**
-     * Configurations the test will run with, set them in connection.properties and ensure
-     * they are included in the -Dinstances VM args.
-     *
-     * @return  The configurations under which the test runs.
-     */
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
-
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
-
-    @Before
+    @BeforeEach
     public void createTestTable() throws Exception {
-        // Connect to db
-        Properties dbProps = new Properties() {
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "create-drop");
-            }
-        };
+        final Properties dbProps = this.config.toProperties();
+        dbProps.setProperty(SCHEMA_POLICY, "create-drop");
         dbEngine = DatabaseFactory.getConnection(dbProps);
 
         // Create table
@@ -122,6 +96,11 @@ public class JSonTest {
                 .pkFields(PK_COL)
                 .build();
         dbEngine.addEntity(testEntity);
+    }
+
+    @AfterEach
+    public void cleanup() {
+        dbEngine.close();
     }
 
     /**
@@ -155,8 +134,9 @@ public class JSonTest {
             dbEngine.rollback();
             exceptionThrown = true;
         }
-        if (dbEngine instanceof PostgreSqlEngine && !exceptionThrown) {
-            fail("An error is expected when inserting an incorrect json value in a db engine that supports this type");
+
+        if (dbEngine instanceof PostgreSqlEngine) {
+            assertTrue(exceptionThrown, "An error is expected when inserting an incorrect json value in a db engine that supports this type");
         }
     }
 
@@ -212,17 +192,14 @@ public class JSonTest {
     private void checkInsertedValue(String jsonPart1, String jsonPart2) throws DatabaseEngineException {
         Expression query = select(all()).from(table(TEST_TABLE));
         List<Map<String, ResultColumn>> results = dbEngine.query(query);
-        assertEquals("One value inserted", 1, results.size());
+        assertEquals(1, results.size(), "One value inserted");
         Map<String, ResultColumn> firstRow = results.get(0);
-        assertNotNull("Inserted row is not null", firstRow);
-        assertThat("JSon value is as expected", firstRow.get(JSON_COL).toString().replaceAll("\\s+", ""), anyOf(
-                is(("{" + jsonPart1 + "," + jsonPart2 + "}").replaceAll("\\s+", "")),
-                is(("{" + jsonPart2 + "," + jsonPart1 + "}").replaceAll("\\s+",""))
-        ));
-    }
+        assertNotNull(firstRow, "Inserted row is not null");
 
-    @After
-    public void cleanup() {
-        dbEngine.close();
+        assertThat(firstRow.get(JSON_COL).toString().replaceAll("\\s+", ""))
+                .as("JSON value is as expected")
+                .isIn(
+                        ("{" + jsonPart1 + "," + jsonPart2 + "}").replaceAll("\\s+", ""),
+                        ("{" + jsonPart2 + "," + jsonPart1 + "}").replaceAll("\\s+", ""));
     }
 }

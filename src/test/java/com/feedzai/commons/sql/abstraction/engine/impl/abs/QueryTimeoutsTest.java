@@ -18,38 +18,36 @@ package com.feedzai.commons.sql.abstraction.engine.impl.abs;
 
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineDriver;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineTimeoutException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactoryException;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import com.google.common.base.Stopwatch;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 
-import java.util.Collection;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SELECT_QUERY_TIMEOUT;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assume.assumeTrue;
-
+import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SELECT_QUERY_TIMEOUT;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.abort;
 
 /**
  * Unit tests for the query timeout feature. Tests run a query that takes very long to run
  * with a short timeout and verify that the statement aborts with the right error code.
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@DatabaseConfigurationSource
+@Timeout(QueryTimeoutsTest.QUERY_MINIMUM_TIME_SECS)
 public class QueryTimeoutsTest {
 
     /**
@@ -65,7 +63,7 @@ public class QueryTimeoutsTest {
     /**
      * The minimum time the test query takes to run, in seconds.
      */
-    private static final int QUERY_MINIMUM_TIME_SECS = 59;
+    static final int QUERY_MINIMUM_TIME_SECS = 59;
 
     /**
      * A query that takes at least {@link #QUERY_MINIMUM_TIME_SECS} seconds to run and that
@@ -78,26 +76,14 @@ public class QueryTimeoutsTest {
      */
     private DatabaseEngine engine;
 
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
-
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
-    @Before
+    @BeforeEach
     public void setupTest() throws DatabaseFactoryException {
-        final Properties dbProps = new Properties() {
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "create-drop");
-                put(SELECT_QUERY_TIMEOUT, TEST_TIMEOUT_SECS);
-            }
-        };
+        final Properties dbProps = this.config.toProperties();
+        dbProps.setProperty(SCHEMA_POLICY, "create-drop");
+        dbProps.put(SELECT_QUERY_TIMEOUT, TEST_TIMEOUT_SECS);
 
         // Set heavyQuery with a query that takes a long time to run
         final DatabaseEngineDriver driver = DatabaseEngineDriver.fromEngine(dbProps.getProperty(ENGINE));
@@ -112,48 +98,47 @@ public class QueryTimeoutsTest {
                 heavyQuery = "SELECT SLEEP(" + QUERY_MINIMUM_TIME_SECS + ")";
                 break;
             default:
-                assumeTrue(driver + " engine doesn't support setting timeouts, tests will be skipped", false);
+                abort(driver + " engine doesn't support setting timeouts, tests will be skipped");
         }
 
         // Create connection
         engine = DatabaseFactory.getConnection(dbProps);
     }
 
-    @After
+    @AfterEach
     public void cleanResources() {
         if (engine != null) {
             engine.close();
         }
     }
 
-    @Test(expected = DatabaseEngineTimeoutException.class)
-    public void iteratorWithDefaultsTest() throws DatabaseEngineException {
-        engine.iterator(heavyQuery).nextResult();
+    @Test
+    public void iteratorWithDefaultsTest() {
+        assertThrows(DatabaseEngineTimeoutException.class, () -> engine.iterator(heavyQuery).nextResult());
     }
 
-    @Test(expected = DatabaseEngineTimeoutException.class)
-    public void iteratorWithOverrideTest() throws DatabaseEngineException {
+    @Test
+    public void iteratorWithOverrideTest() {
         final Stopwatch stopwatch = Stopwatch.createStarted();
         try {
-            engine.iterator(heavyQuery, 1000, TEST_TIMEOUT_OVERRIDE_SECS).nextResult();
+            assertThrows(DatabaseEngineTimeoutException.class, () -> engine.iterator(heavyQuery, 1000, TEST_TIMEOUT_OVERRIDE_SECS).nextResult());
         } finally {
             assertTrue(stopwatch.elapsed(TimeUnit.SECONDS) >= TEST_TIMEOUT_OVERRIDE_SECS - 1);
         }
     }
 
-    @Test(expected = DatabaseEngineTimeoutException.class)
-    public void queryWithDefaultsTest() throws DatabaseEngineException {
-        engine.query(heavyQuery);
+    @Test
+    public void queryWithDefaultsTest() {
+        assertThrows(DatabaseEngineTimeoutException.class, () -> engine.query(heavyQuery));
     }
 
-    @Test(expected = DatabaseEngineTimeoutException.class)
-    public void queryWithOverrideTest() throws DatabaseEngineException {
+    @Test
+    public void queryWithOverrideTest() {
         final Stopwatch stopwatch = Stopwatch.createStarted();
         try {
-            engine.query(heavyQuery, 10);
+            assertThrows(DatabaseEngineTimeoutException.class, () -> engine.query(heavyQuery, 10));
         } finally {
             assertTrue(stopwatch.elapsed(TimeUnit.SECONDS) >= TEST_TIMEOUT_OVERRIDE_SECS - 1);
         }
     }
-
 }

@@ -19,17 +19,16 @@ package com.feedzai.commons.sql.abstraction.engine;
 import com.feedzai.commons.sql.abstraction.ddl.DbEntity;
 import com.feedzai.commons.sql.abstraction.ddl.DbFk;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
 import com.google.common.collect.ImmutableList;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 import org.mockito.ArgumentCaptor;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
@@ -71,19 +70,15 @@ import static org.mockito.Mockito.verify;
  * @author José Fidalgo (jose.fidalgo@feedzai.com)
  * @since 2.8.1
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@DatabaseConfigurationSource
 public class ForeignKeyTest {
 
     private DatabaseEngine engine;
     private Properties properties;
     private DbEntity userEntity;
 
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
-
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
     /**
@@ -92,7 +87,7 @@ public class ForeignKeyTest {
      *
      * @throws Exception If there is a problem performing the test preparations.
      */
-    @Before
+    @BeforeEach
     public void init() throws Exception {
         properties = new Properties() {
             {
@@ -123,7 +118,7 @@ public class ForeignKeyTest {
         engine.persist("USER", entry().set("USER_ID", 1).set("AUTH_TYPE", "LOCAL").build());
     }
 
-    @After
+    @AfterEach
     public void cleanup() {
         engine.close();
     }

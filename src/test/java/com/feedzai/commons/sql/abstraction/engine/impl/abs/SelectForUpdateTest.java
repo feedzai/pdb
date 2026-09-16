@@ -23,15 +23,15 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineTimeoutException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import org.assertj.core.api.Assertions;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -49,11 +49,7 @@ import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.k;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.select;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.table;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.update;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
 
 /**
  * Tests the SELECT ... FOR UPDATE case.
@@ -61,7 +57,8 @@ import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProper
  * @author Artur Pedroso (artur.pedroso@feedzai.com)
  * @since 2.8.4
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@DatabaseConfigurationSource
 public class SelectForUpdateTest {
     /**
      * DB table used in the test.
@@ -104,34 +101,15 @@ public class SelectForUpdateTest {
     protected Properties properties;
 
     /**
-     * Loads the DB configurations to be used in the tests.
-     *
-     * @return The list of DB configurations.
-     * @throws Exception In case configurations can't be loaded.
-     */
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
-
-    /**
      * A specific DB config loaded that will be used in the test.
      */
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
-    @Before
+    @BeforeEach
     public void init() throws Exception {
-        this.properties = new Properties() {
-
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "create");
-            }
-        };
+        this.properties = this.config.toProperties();
+        this.properties.setProperty(SCHEMA_POLICY, "create");
 
         this.engine = DatabaseFactory.getConnection(this.properties);
 
@@ -154,7 +132,7 @@ public class SelectForUpdateTest {
         );
     }
 
-    @After
+    @AfterEach
     public void cleanup() throws Exception {
         this.engine.dropEntity(TEST_TABLE);
         this.engine.close();
@@ -166,7 +144,8 @@ public class SelectForUpdateTest {
      *
      * @throws Exception In case anything goes wrong.
      */
-    @Test(timeout = 20000)
+    @Test
+    @Timeout(20)
     public void testThatSecondClientQueryReadsValueOnlyAfterFirstClientCommit() throws Exception {
         this.engine.beginTransaction();
         queryForUpdate(this.engine);

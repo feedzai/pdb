@@ -36,19 +36,18 @@ import com.feedzai.commons.sql.abstraction.dml.result.ResultColumn;
 import com.feedzai.commons.sql.abstraction.dml.result.ResultIterator;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.BlobTest;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
 import com.feedzai.commons.sql.abstraction.exceptions.DatabaseEngineUniqueConstraintViolationException;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
-import org.assertj.core.api.Assertions;
 import org.assertj.core.api.SoftAssertions;
 import org.assertj.core.data.Offset;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -139,23 +138,21 @@ import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.upper;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.values;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.with;
 import static com.feedzai.commons.sql.abstraction.engine.EngineTestUtils.buildEntity;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
 import static com.feedzai.commons.sql.abstraction.util.StringUtils.quotize;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
-import static org.junit.Assume.assumeFalse;
-import static org.junit.Assume.assumeTrue;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.offset;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.spy;
@@ -166,7 +163,8 @@ import static org.mockito.Mockito.verify;
  * @author Rui Vilao (rui.vilao@feedzai.com)
  * @since 2.0.0
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@DatabaseConfigurationSource
 public class EngineGeneralTest {
 
     /**
@@ -174,35 +172,22 @@ public class EngineGeneralTest {
      */
     private static final Logger logger = LoggerFactory.getLogger(EngineGeneralTest.class);
 
-    private static final Offset<Double> DELTA = Assertions.offset(1e-7);
+    private static final Offset<Double> DELTA = offset(1e-7);
 
     protected DatabaseEngine engine;
     protected Properties properties;
 
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
-
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
-    @Before
+    @BeforeEach
     public void init() throws DatabaseFactoryException {
-        properties = new Properties() {
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "drop-create");
-            }
-        };
-
+        this.properties = this.config.toProperties();
+        properties.setProperty(SCHEMA_POLICY, "drop-create");
         engine = DatabaseFactory.getConnection(properties);
     }
 
-    @After
+    @AfterEach
     public void cleanup() {
         engine.close();
     }
@@ -239,7 +224,7 @@ public class EngineGeneralTest {
         engine.addEntity(entity);
     }
 
-    @Test(expected = DatabaseEngineException.class)
+    @Test
     public void createEntityAlreadyExistsTest() throws DatabaseEngineException {
         DbEntity entity = dbEntity()
                 .name("TEST")
@@ -253,12 +238,9 @@ public class EngineGeneralTest {
 
         engine.addEntity(entity);
 
-        try {
-            engine.addEntity(entity);
-        } catch (final DatabaseEngineException e) {
-            assertEquals("", "Entity 'TEST' is already defined", e.getMessage());
-            throw e;
-        }
+        assertThatThrownBy(() -> engine.addEntity(entity))
+                .isExactlyInstanceOf(DatabaseEngineException.class)
+                .hasMessage("Entity 'TEST' is already defined");
     }
 
     @Test
@@ -391,20 +373,20 @@ public class EngineGeneralTest {
 
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")));
 
-        assertTrue("COL1 exists", query.get(0).containsKey("COL1"));
-        assertEquals("COL1 ok?", 2, (int) query.get(0).get("COL1").toInt());
+        assertTrue(query.get(0).containsKey("COL1"), "COL1 exists");
+        assertEquals(2, query.get(0).get("COL1").toInt(), "COL1 ok?");
 
-        assertTrue("COL2 exists", query.get(0).containsKey("COL2"));
-        assertFalse("COL2 ok?", query.get(0).get("COL2").toBoolean());
+        assertTrue(query.get(0).containsKey("COL2"), "COL2 exists");
+        assertFalse(query.get(0).get("COL2").toBoolean(), "COL2 ok?");
 
-        assertTrue("COL3 exists", query.get(0).containsKey("COL3"));
-        assertEquals("COL3 ok?", 2D, query.get(0).get("COL3").toDouble(), 0);
+        assertTrue(query.get(0).containsKey("COL3"), "COL3 exists");
+        assertEquals(2D, query.get(0).get("COL3").toDouble(), 0, "COL3 ok?");
 
-        assertTrue("COL4 exists", query.get(0).containsKey("COL4"));
-        assertEquals("COL4 ok?", 3L, (long) query.get(0).get("COL4").toLong());
+        assertTrue(query.get(0).containsKey("COL4"), "COL4 exists");
+        assertEquals(3L, query.get(0).get("COL4").toLong(), "COL4 ok?");
 
-        assertTrue("COL5 exists", query.get(0).containsKey("COL5"));
-        assertEquals("COL5  ok?", "ADEUS", query.get(0).get("COL5").toString());
+        assertTrue(query.get(0).containsKey("COL5"), "COL5 exists");
+        assertEquals("ADEUS", query.get(0).get("COL5").toString(), "COL5  ok?");
     }
 
     @Test
@@ -418,20 +400,20 @@ public class EngineGeneralTest {
 
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")));
 
-        assertTrue("COL1 exists", query.get(0).containsKey("COL1"));
-        assertEquals("COL1 ok?", 2, (int) query.get(0).get("COL1").toInt());
+        assertTrue(query.get(0).containsKey("COL1"), "COL1 exists");
+        assertEquals(2, query.get(0).get("COL1").toInt(), "COL1 ok?");
 
-        assertTrue("COL2 exists", query.get(0).containsKey("COL2"));
-        assertFalse("COL2 ok?", query.get(0).get("COL2").toBoolean());
+        assertTrue(query.get(0).containsKey("COL2"), "COL2 exists");
+        assertFalse(query.get(0).get("COL2").toBoolean(), "COL2 ok?");
 
-        assertTrue("COL3 exists", query.get(0).containsKey("COL3"));
-        assertEquals("COL3 ok?", 2D, query.get(0).get("COL3").toDouble(), 0);
+        assertTrue(query.get(0).containsKey("COL3"), "COL3 exists");
+        assertEquals(2D, query.get(0).get("COL3").toDouble(), 0, "COL3 ok?");
 
-        assertTrue("COL4 exists", query.get(0).containsKey("COL4"));
-        assertEquals("COL4 ok?", 3L, (long) query.get(0).get("COL4").toLong());
+        assertTrue(query.get(0).containsKey("COL4"), "COL4 exists");
+        assertEquals(3L, query.get(0).get("COL4").toLong(), "COL4 ok?");
 
-        assertTrue("COL5 exists", query.get(0).containsKey("COL5"));
-        assertEquals("COL5  ok?", "ADEUS", query.get(0).get("COL5").toString());
+        assertTrue(query.get(0).containsKey("COL5"), "COL5 exists");
+        assertEquals("ADEUS", query.get(0).get("COL5").toString(), "COL5  ok?");
     }
 
     @Test
@@ -463,20 +445,20 @@ public class EngineGeneralTest {
         }
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")));
 
-        assertTrue("COL1 exists", query.get(0).containsKey("COL1"));
-        assertEquals("COL1 ok?", 1, (int) query.get(0).get("COL1").toInt());
+        assertTrue(query.get(0).containsKey("COL1"), "COL1 exists");
+        assertEquals(1, query.get(0).get("COL1").toInt(), "COL1 ok?");
 
-        assertTrue("COL2 exists", query.get(0).containsKey("COL2"));
-        assertFalse("COL2 ok?", query.get(0).get("COL2").toBoolean());
+        assertTrue(query.get(0).containsKey("COL2"), "COL2 exists");
+        assertFalse(query.get(0).get("COL2").toBoolean(), "COL2 ok?");
 
-        assertTrue("COL3 exists", query.get(0).containsKey("COL3"));
-        assertEquals("COL3 ok?", 2D, query.get(0).get("COL3").toDouble(), 0);
+        assertTrue(query.get(0).containsKey("COL3"), "COL3 exists");
+        assertEquals(2D, query.get(0).get("COL3").toDouble(), 0, "COL3 ok?");
 
-        assertTrue("COL4 exists", query.get(0).containsKey("COL4"));
-        assertEquals("COL4 ok?", 3L, (long) query.get(0).get("COL4").toLong());
+        assertTrue(query.get(0).containsKey("COL4"), "COL4 exists");
+        assertEquals(3L, query.get(0).get("COL4").toLong(), "COL4 ok?");
 
-        assertTrue("COL5 exists", query.get(0).containsKey("COL5"));
-        assertEquals("COL5  ok?", "ADEUS", query.get(0).get("COL5").toString());
+        assertTrue(query.get(0).containsKey("COL5"), "COL5 exists");
+        assertEquals("ADEUS", query.get(0).get("COL5").toString(), "COL5  ok?");
     }
 
     @Test
@@ -491,26 +473,26 @@ public class EngineGeneralTest {
 
         Map<String, ResultColumn> res;
         res = it.next();
-        assertNotNull("result is not null", res);
-        assertTrue("COL1 exists", res.containsKey("COL1"));
-        assertEquals("COL1 ok?", 1, (int) res.get("COL1").toInt());
+        assertNotNull(res, "result is not null");
+        assertTrue(res.containsKey("COL1"), "COL1 exists");
+        assertEquals(1, res.get("COL1").toInt(), "COL1 ok?");
 
-        assertTrue("COL2 exists", res.containsKey("COL2"));
-        assertFalse("COL2 ok?", res.get("COL2").toBoolean());
+        assertTrue(res.containsKey("COL2"), "COL2 exists");
+        assertFalse(res.get("COL2").toBoolean(), "COL2 ok?");
 
-        assertTrue("COL3 exists", res.containsKey("COL3"));
-        assertEquals("COL3 ok?", 2D, res.get("COL3").toDouble(), 0);
+        assertTrue(res.containsKey("COL3"), "COL3 exists");
+        assertEquals(2D, res.get("COL3").toDouble(), 0, "COL3 ok?");
 
-        assertTrue("COL4 exists", res.containsKey("COL4"));
-        assertEquals("COL4 ok?", 3L, (long) res.get("COL4").toLong());
+        assertTrue(res.containsKey("COL4"), "COL4 exists");
+        assertEquals(3L, res.get("COL4").toLong(), "COL4 ok?");
 
-        assertTrue("COL5 exists", res.containsKey("COL5"));
-        assertEquals("COL5  ok?", "ADEUS", res.get("COL5").toString());
+        assertTrue(res.containsKey("COL5"), "COL5 exists");
+        assertEquals("ADEUS", res.get("COL5").toString(), "COL5  ok?");
 
-        assertNull("no more data to consume?", it.next());
+        assertNull(it.next(), "no more data to consume?");
 
-        assertTrue("result set is closed?", it.isClosed());
-        assertNull("next on a closed result set must return null", it.next());
+        assertTrue(it.isClosed(), "result set is closed?");
+        assertNull(it.next(), "next on a closed result set must return null");
 
         // calling close on a closed result set has no effect.
         it.close();
@@ -522,12 +504,12 @@ public class EngineGeneralTest {
 
         ResultIterator it = engine.iterator(select(all()).from(table("TEST")));
 
-        assertNull("result is null", it.next());
+        assertNull(it.next(), "result is null");
 
-        assertNull("no more data to consume?", it.next());
+        assertNull(it.next(), "no more data to consume?");
 
-        assertTrue("result set is closed?", it.isClosed());
-        assertNull("next on a closed result set must return null", it.next());
+        assertTrue(it.isClosed(), "result set is closed?");
+        assertNull(it.next(), "next on a closed result set must return null");
 
         // calling close on a closed result set has no effect.
         it.close();
@@ -538,7 +520,6 @@ public class EngineGeneralTest {
      * once the block is exited from.
      *
      * @throws Exception If an unexpected error occurs.
-     *
      * @since 2.1.12
      */
     @Test
@@ -559,16 +540,10 @@ public class EngineGeneralTest {
 
             resultIterator = it;
 
-            assertFalse(
-                    "Result iterator should not be closed before exiting try-with-resources block",
-                    resultIterator.isClosed()
-            );
+            assertFalse(resultIterator.isClosed(), "Result iterator should not be closed before exiting try-with-resources block");
         }
 
-        assertTrue(
-                "Result iterator should be closed after exiting try-with-resources block",
-                resultIterator.isClosed()
-        );
+        assertTrue(resultIterator.isClosed(), "Result iterator should be closed after exiting try-with-resources block");
     }
 
     @Test
@@ -600,37 +575,37 @@ public class EngineGeneralTest {
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")).orderby(column("COL1").asc()));
 
         // 1st
-        assertTrue("COL1 exists", query.get(0).containsKey("COL1"));
-        assertEquals("COL1 ok?", 2, (int) query.get(0).get("COL1").toInt());
+        assertTrue(query.get(0).containsKey("COL1"), "COL1 exists");
+        assertEquals(2, query.get(0).get("COL1").toInt(), "COL1 ok?");
 
-        assertTrue("COL2 exists", query.get(0).containsKey("COL2"));
-        assertFalse("COL2 ok?", query.get(0).get("COL2").toBoolean());
+        assertTrue(query.get(0).containsKey("COL2"), "COL2 exists");
+        assertFalse(query.get(0).get("COL2").toBoolean(), "COL2 ok?");
 
-        assertTrue("COL3 exists", query.get(0).containsKey("COL3"));
-        assertEquals("COL3 ok?", 2D, query.get(0).get("COL3").toDouble(), 0);
+        assertTrue(query.get(0).containsKey("COL3"), "COL3 exists");
+        assertEquals(2D, query.get(0).get("COL3").toDouble(), 0, "COL3 ok?");
 
-        assertTrue("COL4 exists", query.get(0).containsKey("COL4"));
-        assertEquals("COL4 ok?", 3L, (long) query.get(0).get("COL4").toLong());
+        assertTrue(query.get(0).containsKey("COL4"), "COL4 exists");
+        assertEquals(3L, query.get(0).get("COL4").toLong(), "COL4 ok?");
 
-        assertTrue("COL5 exists", query.get(0).containsKey("COL5"));
-        assertEquals("COL5  ok?", "ADEUS", query.get(0).get("COL5").toString());
+        assertTrue(query.get(0).containsKey("COL5"), "COL5 exists");
+        assertEquals("ADEUS", query.get(0).get("COL5").toString(), "COL5  ok?");
 
         // 2nd
 
-        assertTrue("COL1 exists", query.get(1).containsKey("COL1"));
-        assertEquals("COL1 ok?", 3, (int) query.get(1).get("COL1").toInt());
+        assertTrue(query.get(1).containsKey("COL1"), "COL1 exists");
+        assertEquals(3, query.get(1).get("COL1").toInt(), "COL1 ok?");
 
-        assertTrue("COL2 exists", query.get(1).containsKey("COL2"));
-        assertTrue("COL2 ok?", query.get(1).get("COL2").toBoolean());
+        assertTrue(query.get(1).containsKey("COL2"), "COL2 exists");
+        assertTrue(query.get(1).get("COL2").toBoolean(), "COL2 ok?");
 
-        assertTrue("COL3 exists", query.get(1).containsKey("COL3"));
-        assertEquals("COL3 ok?", 3D, query.get(1).get("COL3").toDouble(), 0);
+        assertTrue(query.get(1).containsKey("COL3"), "COL3 exists");
+        assertEquals(3D, query.get(1).get("COL3").toDouble(), 0, "COL3 ok?");
 
-        assertTrue("COL4 exists", query.get(1).containsKey("COL4"));
-        assertEquals("COL4 ok?", 4L, (long) query.get(1).get("COL4").toLong());
+        assertTrue(query.get(1).containsKey("COL4"), "COL4 exists");
+        assertEquals(4L, query.get(1).get("COL4").toLong(), "COL4 ok?");
 
-        assertTrue("COL5 exists", query.get(1).containsKey("COL5"));
-        assertEquals("COL5  ok?", "OLA", query.get(1).get("COL5").toString());
+        assertTrue(query.get(1).containsKey("COL5"), "COL5 exists");
+        assertEquals("OLA", query.get(1).get("COL5").toString(), "COL5  ok?");
     }
 
     @Test
@@ -654,37 +629,37 @@ public class EngineGeneralTest {
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")).orderby(column("COL1").asc()));
 
         // 1st
-        assertTrue("COL1 exists", query.get(0).containsKey("COL1"));
-        assertEquals("COL1 ok?", 2, (int) query.get(0).get("COL1").toInt());
+        assertTrue(query.get(0).containsKey("COL1"), "COL1 exists");
+        assertEquals(2, query.get(0).get("COL1").toInt(), "COL1 ok?");
 
-        assertTrue("COL2 exists", query.get(0).containsKey("COL2"));
-        assertFalse("COL2 ok?", query.get(0).get("COL2").toBoolean());
+        assertTrue(query.get(0).containsKey("COL2"), "COL2 exists");
+        assertFalse(query.get(0).get("COL2").toBoolean(), "COL2 ok?");
 
-        assertTrue("COL3 exists", query.get(0).containsKey("COL3"));
-        assertEquals("COL3 ok?", 2D, query.get(0).get("COL3").toDouble(), 0);
+        assertTrue(query.get(0).containsKey("COL3"), "COL3 exists");
+        assertEquals(2D, query.get(0).get("COL3").toDouble(), 0, "COL3 ok?");
 
-        assertTrue("COL4 exists", query.get(0).containsKey("COL4"));
-        assertEquals("COL4 ok?", 3L, (long) query.get(0).get("COL4").toLong());
+        assertTrue(query.get(0).containsKey("COL4"), "COL4 exists");
+        assertEquals(3L, query.get(0).get("COL4").toLong(), "COL4 ok?");
 
-        assertTrue("COL5 exists", query.get(0).containsKey("COL5"));
-        assertEquals("COL5  ok?", "ADEUS", query.get(0).get("COL5").toString());
+        assertTrue(query.get(0).containsKey("COL5"), "COL5 exists");
+        assertEquals("ADEUS", query.get(0).get("COL5").toString(), "COL5  ok?");
 
         // 2nd
 
-        assertTrue("COL1 exists", query.get(1).containsKey("COL1"));
-        assertEquals("COL1 ok?", 3, (int) query.get(1).get("COL1").toInt());
+        assertTrue(query.get(1).containsKey("COL1"), "COL1 exists");
+        assertEquals(3, query.get(1).get("COL1").toInt(), "COL1 ok?");
 
-        assertTrue("COL2 exists", query.get(1).containsKey("COL2"));
-        assertTrue("COL2 ok?", query.get(1).get("COL2").toBoolean());
+        assertTrue(query.get(1).containsKey("COL2"), "COL2 exists");
+        assertTrue(query.get(1).get("COL2").toBoolean(), "COL2 ok?");
 
-        assertTrue("COL3 exists", query.get(1).containsKey("COL3"));
-        assertEquals("COL3 ok?", 3D, query.get(1).get("COL3").toDouble(), 0);
+        assertTrue(query.get(1).containsKey("COL3"), "COL3 exists");
+        assertEquals(3D, query.get(1).get("COL3").toDouble(), 0, "COL3 ok?");
 
-        assertTrue("COL4 exists", query.get(1).containsKey("COL4"));
-        assertEquals("COL4 ok?", 4L, (long) query.get(1).get("COL4").toLong());
+        assertTrue(query.get(1).containsKey("COL4"), "COL4 exists");
+        assertEquals(4L, query.get(1).get("COL4").toLong(), "COL4 ok?");
 
-        assertTrue("COL5 exists", query.get(1).containsKey("COL5"));
-        assertEquals("COL5  ok?", "OLA", query.get(1).get("COL5").toString());
+        assertTrue(query.get(1).containsKey("COL5"), "COL5 exists");
+        assertEquals("OLA", query.get(1).get("COL5").toString(), "COL5  ok?");
     }
 
     /**
@@ -696,7 +671,7 @@ public class EngineGeneralTest {
      *     <li>Ensure the existence of the Exception and rollback transaction</li>
      *     <li>Flush again successfully and ensure that the DB table doesn't have any rows</li>
      * </ol>
-     *
+     * <p>
      * This is a regression test.
      *
      * @throws DatabaseEngineException If there is a problem on {@link DatabaseEngine} operations.
@@ -737,19 +712,19 @@ public class EngineGeneralTest {
         }
 
         // Ensure we had an exception and therefore we didn't insert anything on the DB and that we cleared the batches.
-        assertNotNull("DB returned exception when flushing", expectedException);
+        assertNotNull(expectedException, "DB returned exception when flushing");
 
         engine.beginTransaction();
         engine.flush();
         engine.commit();
 
         final List<Map<String, ResultColumn>> query = engine.query(select(all())
-                                                                           .from(table("TEST"))
-                                                                           .orderby(column("COL1").asc()));
+                .from(table("TEST"))
+                .orderby(column("COL1").asc()));
 
         // Previously, we rolled back the transaction; now we are trying the flush an empty transaction.
         // Therefore, we shouldn't have any rows on the table.
-        assertEquals("There are no rows on table TEST", 0, query.size());
+        assertEquals(0, query.size(), "There are no rows on table TEST");
     }
 
     @Test
@@ -773,7 +748,7 @@ public class EngineGeneralTest {
 
         int i = 0;
         for (double d : original) {
-            assertEquals("arrays are equal?", d, query.get(0).get("COL2").<double[]>toBlob()[i++], 0D);
+            assertEquals(d, query.get(0).get("COL2").<double[]>toBlob()[i++], 0D, "arrays are equal?");
         }
     }
 
@@ -795,7 +770,7 @@ public class EngineGeneralTest {
         }
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")).limit(5));
 
-        assertEquals("number of rows ok?", 5, query.size());
+        assertEquals(5, query.size(), "number of rows ok?");
     }
 
     @Test
@@ -818,9 +793,9 @@ public class EngineGeneralTest {
         int limit = 5;
         int offset = 7;
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")).limit(limit).offset(offset));
-        assertEquals("number of rows ok?", limit, query.size());
+        assertEquals(limit, query.size(), "number of rows ok?");
         for (int i = offset, j = 0; i < offset + limit; i++, j++) {
-            assertEquals("Check correct row", i, query.get(j).get("COL1").toInt().intValue());
+            assertEquals(i, query.get(j).get("COL1").toInt(), "Check correct row");
         }
     }
 
@@ -856,10 +831,10 @@ public class EngineGeneralTest {
         int limit = 5;
         int offset = 7;
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")).limit(limit).offset(offset).orderby(column("COL6").asc()));
-        assertEquals("number of rows ok?", limit, query.size());
+        assertEquals(limit, query.size(), "number of rows ok?");
         for (int i = offset, j = 0; i < offset + limit; i++, j++) {
-            assertEquals("Check correct row col1", 19 - i, query.get(j).get("COL1").toInt().intValue());
-            assertEquals("Check correct row col6", i + 1, query.get(j).get("COL6").toInt().intValue());
+            assertEquals(19 - i, query.get(j).get("COL1").toInt(), "Check correct row col1");
+            assertEquals(i + 1, query.get(j).get("COL6").toInt(), "Check correct row col6");
         }
     }
 
@@ -914,16 +889,16 @@ public class EngineGeneralTest {
         int limit = 2;
         int offset = 3;
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")).limit(limit).offset(offset));
-        assertEquals("number of rows ok?", limit, query.size());
+        assertEquals(limit, query.size(), "number of rows ok?");
 
-        assertEquals("Check correct row col2", "D", query.get(0).get("COL2").toString());
-        assertEquals("Check correct row col2", "E", query.get(1).get("COL2").toString());
+        assertEquals("D", query.get(0).get("COL2").toString(), "Check correct row col2");
+        assertEquals("E", query.get(1).get("COL2").toString(), "Check correct row col2");
 
         query = engine.query(select(all()).from(table("TEST")).limit(limit).offset(offset).orderby(column("COL2").desc()));
-        assertEquals("number of rows ok?", limit, query.size());
+        assertEquals(limit, query.size(), "number of rows ok?");
 
-        assertEquals("Check correct row col2", "D", query.get(0).get("COL2").toString());
-        assertEquals("Check correct row col2", "C", query.get(1).get("COL2").toString());
+        assertEquals("D", query.get(0).get("COL2").toString(), "Check correct row col2");
+        assertEquals("C", query.get(1).get("COL2").toString(), "Check correct row col2");
     }
 
     @Test
@@ -957,10 +932,10 @@ public class EngineGeneralTest {
         int limit = 5;
         int offset = -1;
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")).limit(limit).offset(offset).orderby(column("COL6").asc()));
-        assertEquals("number of rows ok?", limit, query.size());
+        assertEquals(limit, query.size(), "number of rows ok?");
         for (int i = 0, j = 0; i < 5; i++, j++) {
-            assertEquals("Check correct row col1", 19 - i, query.get(j).get("COL1").toInt().intValue());
-            assertEquals("Check correct row col6", i + 1, query.get(j).get("COL6").toInt().intValue());
+            assertEquals(19 - i, query.get(j).get("COL1").toInt(), "Check correct row col1");
+            assertEquals(i + 1, query.get(j).get("COL6").toInt(), "Check correct row col6");
         }
     }
 
@@ -996,7 +971,7 @@ public class EngineGeneralTest {
         int limit = 5;
         int offset = 20;
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")).limit(limit).offset(offset));
-        assertEquals("number of rows ok?", 0, query.size());
+        assertEquals(0, query.size(), "number of rows ok?");
     }
 
     @Test
@@ -1031,11 +1006,11 @@ public class EngineGeneralTest {
         int limit = 0;
         int offset = 1;
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")).limit(limit).offset(offset));
-        assertEquals("number of rows ok?", 19, query.size());
+        assertEquals(19, query.size(), "number of rows ok?");
 
         limit = -1;
         query = engine.query(select(all()).from(table("TEST")).limit(limit).offset(offset));
-        assertEquals("number of rows ok?", 19, query.size());
+        assertEquals(19, query.size(), "number of rows ok?");
     }
 
     @Test
@@ -1069,15 +1044,15 @@ public class EngineGeneralTest {
 
         int offset = 7;
         List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")).offset(offset));
-        assertEquals("number of rows ok?", 20 - offset, query.size());
+        assertEquals(20 - offset, query.size(), "number of rows ok?");
         for (int i = offset, j = 0; i < 20; i++, j++) {
-            assertEquals("Check correct row 1", i, query.get(j).get("COL1").toInt().intValue());
+            assertEquals(i, query.get(j).get("COL1").toInt(), "Check correct row 1");
         }
 
         query = engine.query(select(all()).from(table("TEST")).offset(offset).orderby(column("COL6").asc()));
-        assertEquals("number of rows ok?", 20 - offset, query.size());
+        assertEquals(20 - offset, query.size(), "number of rows ok?");
         for (int i = offset, j = 0; i < 20; i++, j++) {
-            assertEquals("Check correct row 6", offset + 1 + j, query.get(j).get("COL6").toInt().intValue());
+            assertEquals(offset + 1 + j, query.get(j).get("COL6").toInt(), "Check correct row 6");
         }
     }
 
@@ -1160,10 +1135,10 @@ public class EngineGeneralTest {
                 .build());
 
         final Map<String, ResultColumn> result = engine.query(select(
-                floor(column("COL3")).alias(FLOOR),
-                ceiling(column("COL3")).alias(CEILING)
-        )
-                .from(table("TEST")))
+                        floor(column("COL3")).alias(FLOOR),
+                        ceiling(column("COL3")).alias(CEILING)
+                )
+                        .from(table("TEST")))
                 .get(0);
 
         final SoftAssertions softly = new SoftAssertions();
@@ -1191,94 +1166,79 @@ public class EngineGeneralTest {
 
         List<Map<String, ResultColumn>> query = engine.query(select(div(column("COL1"), column("COL2")).alias("DIV")).from(table("TEST")));
 
-        assertEquals("", 0.5D, query.get(0).get("DIV").toDouble(), 0);
+        assertEquals(0.5D, query.get(0).get("DIV").toDouble(), 0, "");
     }
 
     @Test
     public void selectWithoutFromTest() throws DatabaseEngineException {
         List<Map<String, ResultColumn>> query = engine.query(select(k(1).alias("constant")));
 
-        assertEquals("constant ok?", 1, (int) query.get(0).get("constant").toInt());
+        assertEquals(1, query.get(0).get("constant").toInt(), "constant ok?");
     }
 
-    @Test(expected = DatabaseEngineException.class)
-    public void createEntityWithNullNameTest() throws DatabaseEngineException {
+    @Test
+    public void createEntityWithNullNameTest() {
         DbEntity entity = dbEntity()
                 .name(null)
                 .addColumn("COL1", INT)
                 .addColumn("COL2", INT)
                 .build();
 
-        try {
-            engine.addEntity(entity);
-        } catch (final DatabaseEngineException de) {
-            assertEquals("exception ok?", "You have to define the entity name", de.getMessage());
-            throw de;
-        }
+        assertThatThrownBy(() -> engine.addEntity(entity))
+                .isExactlyInstanceOf(DatabaseEngineException.class)
+                .hasMessage("You have to define the entity name");
     }
 
-    @Test(expected = DatabaseEngineException.class)
-    public void createEntityWithNoNameTest() throws DatabaseEngineException {
+    @Test
+    public void createEntityWithNoNameTest() {
         DbEntity entity = dbEntity()
                 .name("")
                 .addColumn("COL1", INT)
                 .addColumn("COL2", INT)
                 .build();
 
-        try {
-            engine.addEntity(entity);
-        } catch (final DatabaseEngineException de) {
-            assertEquals("exception ok?", "You have to define the entity name", de.getMessage());
-            throw de;
-        }
+        assertThatThrownBy(() -> engine.addEntity(entity))
+                .isExactlyInstanceOf(DatabaseEngineException.class)
+                .hasMessage("You have to define the entity name");
     }
 
-    @Test(expected = DatabaseEngineException.class)
-    public void createEntityWithNameThatExceedsTheMaximumAllowedTest() throws DatabaseEngineException {
+    @Test
+    public void createEntityWithNameThatExceedsTheMaximumAllowedTest() {
         DbEntity entity = dbEntity()
                 .name("0123456789012345678901234567891")
                 .addColumn("COL1", INT)
                 .addColumn("COL2", INT)
                 .build();
 
-        try {
-            engine.addEntity(entity);
-        } catch (final DatabaseEngineException de) {
-            assertEquals("exception ok?", "Entity name '0123456789012345678901234567891' exceeds the maximum number of characters (30)", de.getMessage());
-            throw de;
-        }
+        assertThatThrownBy(() -> engine.addEntity(entity))
+                .isExactlyInstanceOf(DatabaseEngineException.class)
+                .hasMessage("Entity name '0123456789012345678901234567891' exceeds the maximum number of characters (30)");
     }
 
-    @Test(expected = DatabaseEngineException.class)
-    public void createEntityWithColumnThatDoesNotHaveNameTest() throws DatabaseEngineException {
+    @Test
+    public void createEntityWithColumnThatDoesNotHaveNameTest() {
         DbEntity entity = dbEntity()
                 .name("entname")
                 .addColumn("", INT)
                 .addColumn("COL2", INT)
                 .build();
 
-        try {
-            engine.addEntity(entity);
-        } catch (final DatabaseEngineException de) {
-            assertEquals("exception ok?", "Column in entity 'entname' must have a name", de.getMessage());
-            throw de;
-        }
+        assertThatThrownBy(() -> engine.addEntity(entity))
+                .isExactlyInstanceOf(DatabaseEngineException.class)
+                .hasMessage("Column in entity 'entname' must have a name");
     }
 
-    @Test(expected = DatabaseEngineException.class)
-    public void createEntityWithMoreThanOneAutoIncColumn() throws DatabaseEngineException {
+    @Test
+    public void createEntityWithMoreThanOneAutoIncColumn() {
         DbEntity entity = dbEntity()
                 .name("entname")
                 .addColumn("COL1", INT, true)
                 .addColumn("COL2", INT, true)
                 .build();
 
-        try {
-            engine.addEntity(entity);
-        } catch (final DatabaseEngineException de) {
-            assertEquals("exception ok?", "You can only define one auto incremented column", de.getMessage());
-            throw de;
-        }
+        assertThatThrownBy(() -> engine.addEntity(entity))
+                .isExactlyInstanceOf(DatabaseEngineException.class)
+                .hasMessage("You can only define one auto incremented column");
     }
 
     @Test
@@ -1298,7 +1258,7 @@ public class EngineGeneralTest {
 
         Long persist = engine.persist("TEST", ee);
 
-        assertEquals("ret ok?", new Long(1), persist);
+        assertEquals(1, persist, "ret ok?");
     }
 
     @Test
@@ -1318,7 +1278,7 @@ public class EngineGeneralTest {
 
         Long persist = engine.persist("TEST", ee);
 
-        assertEquals("ret ok?", new Long(1), persist);
+        assertEquals(1, persist, "ret ok?");
 
         ee = entry()
                 .set("COL2", 2)
@@ -1326,7 +1286,7 @@ public class EngineGeneralTest {
 
         persist = engine.persist("TEST", ee);
 
-        assertEquals("ret ok?", new Long(2), persist);
+        assertEquals(2, persist, "ret ok?");
     }
 
     @Test
@@ -1349,7 +1309,7 @@ public class EngineGeneralTest {
 
             Long persist = engine.persist("TEST", ee);
 
-            assertEquals("ret ok?", new Long(1), persist);
+            assertEquals(1, persist, "ret ok?");
 
             ee = entry()
                     .set("COL2", 2)
@@ -1357,7 +1317,7 @@ public class EngineGeneralTest {
 
             persist = engine.persist("TEST", ee);
 
-            assertEquals("ret ok?", new Long(2), persist);
+            assertEquals(2, persist, "ret ok?");
 
             engine.commit();
         } finally {
@@ -1376,12 +1336,12 @@ public class EngineGeneralTest {
     @Test
     public void getGeneratedKeysWithNoAutoIncTest() throws DatabaseEngineException {
         final DbEntity entity = dbEntity()
-            .name("TEST")
-            .addColumn("COL1", STRING)
-            .addColumn("COL2", STRING)
-            // Set the two columns as fields of primary key, so they belong to the generated keys.
-            .pkFields(ImmutableSet.of("COL1", "COL2"))
-            .build();
+                .name("TEST")
+                .addColumn("COL1", STRING)
+                .addColumn("COL2", STRING)
+                // Set the two columns as fields of primary key, so they belong to the generated keys.
+                .pkFields(ImmutableSet.of("COL1", "COL2"))
+                .build();
 
         this.engine.addEntity(entity);
 
@@ -1391,8 +1351,8 @@ public class EngineGeneralTest {
                 .build();
 
         assertThat(this.engine.persist("TEST", ee))
-            .as("The auto generated value should be null!")
-            .isNull();
+                .as("The auto generated value should be null!")
+                .isNull();
     }
 
     /**
@@ -1402,14 +1362,14 @@ public class EngineGeneralTest {
     @Test
     public void addMultipleAutoIncColumnsTest() {
         final DbEntity entity = dbEntity()
-            .name("TEST")
-            .addColumn("COL1", INT, true)
-            .addColumn("COL2", INT, true)
-            .build();
+                .name("TEST")
+                .addColumn("COL1", INT, true)
+                .addColumn("COL2", INT, true)
+                .build();
 
         assertThatCode(() -> this.engine.addEntity(entity))
-            .as("The DatabaseEngine should not allow to setup a DbEntity with multiple auto incremented columns")
-            .isInstanceOf(DatabaseEngineException.class);
+                .as("The DatabaseEngine should not allow to setup a DbEntity with multiple auto incremented columns")
+                .isInstanceOf(DatabaseEngineException.class);
 
     }
 
@@ -1437,13 +1397,13 @@ public class EngineGeneralTest {
         } catch (final Exception e) {
             // ignore
         } finally {
-            assertTrue("tx active?", engine.isTransactionActive());
+            assertTrue(engine.isTransactionActive(), "tx active?");
 
             engine.rollback();
 
-            assertFalse("tx active?", engine.isTransactionActive());
+            assertFalse(engine.isTransactionActive(), "tx active?");
 
-            assertEquals("ret 0?", 0, engine.query(select(all()).from(table("TEST"))).size());
+            assertEquals(0, engine.query(select(all()).from(table("TEST"))).size(), "ret 0?");
         }
     }
 
@@ -1860,7 +1820,6 @@ public class EngineGeneralTest {
     }
 
 
-
     @Test
     public void testCast() throws DatabaseEngineException {
 
@@ -1874,11 +1833,11 @@ public class EngineGeneralTest {
 
         final Map<String, ResultColumn> result = engine.query(query).get(0);
 
-        assertEquals("Result must be 22", new Integer(22), result.get("int").toInt());
-        assertEquals("Result must be '22'", "22", result.get("string").toString());
-        assertEquals("Result must be true", true, result.get("bool").toBoolean());
-        assertEquals("Result must be 22.0", new Double(22), result.get("double").toDouble());
-        assertEquals("Result must be 22", new Long(22), result.get("long").toLong());
+        assertEquals(22, result.get("int").toInt(), "Result must be 22");
+        assertEquals("22", result.get("string").toString(), "Result must be '22'");
+        assertEquals(true, result.get("bool").toBoolean(), "Result must be true");
+        assertEquals(22, result.get("double").toDouble(), "Result must be 22.0");
+        assertEquals(22, result.get("long").toLong(), "Result must be 22");
     }
 
     @Test
@@ -1921,10 +1880,10 @@ public class EngineGeneralTest {
 
         Map<String, ResultColumn> result = engine.query(query).get(0);
 
-        assertEquals("The value of COL_INT cast to string must be '123'", "123", result.get("COL_INT_string").toString());
-        assertEquals("The value of COL_STRING cast to int must be 321", new Integer(321), result.get("COL_STRING_int").toInt());
-        assertEquals("The value of COL_CAST_INT must be 3211", Integer.valueOf(3211), result.get("COL_CAST_INT").toInt());
-        assertEquals("The value of COL_CAST_STRING must be '1233'", "1233", result.get("COL_CAST_STRING").toString());
+        assertEquals("123", result.get("COL_INT_string").toString(), "The value of COL_INT cast to string must be '123'");
+        assertEquals(321, result.get("COL_STRING_int").toInt(), "The value of COL_STRING cast to int must be 321");
+        assertEquals(3211, result.get("COL_CAST_INT").toInt(), "The value of COL_CAST_INT must be 3211");
+        assertEquals("1233", result.get("COL_CAST_STRING").toString(), "The value of COL_CAST_STRING must be '1233'");
 
         /*
          Until now the test only really checks if the CAST doesn't cause any errors because
@@ -1942,28 +1901,27 @@ public class EngineGeneralTest {
 
         query = select(column("COL_INT")).from(table("TEST")).orderby(column("COL_INT"));
         String firstResult = engine.query(query).get(0).get("COL_INT").toString();
-        assertEquals("sorting should have considered the sort column as a number (123 < 1000)", "123", firstResult);
+        assertEquals("123", firstResult, "sorting should have considered the sort column as a number (123 < 1000)");
 
         query = select(column("COL_INT"), cast(column("COL_INT"), STRING).alias("COL_INT_string"))
                 .from(table("TEST"))
                 .orderby(column("COL_INT_string"));
         firstResult = engine.query(query).get(0).get("COL_INT").toString();
-        assertEquals("sorting should have considered the sort column as a string (1000 < 123)", "1000", firstResult);
+        assertEquals("1000", firstResult, "sorting should have considered the sort column as a string (1000 < 123)");
     }
 
     /**
      * Check if exception is thrown when trying to cast for an unsupported type.
-     *
-     * @throws DatabaseEngineException If something goes wrong executing the query.
      */
-    @Test(expected = OperationNotSupportedRuntimeException.class)
-    public void testCastUnsupported() throws DatabaseEngineException {
-        engine.query(select(cast(k("22"), BLOB)));
+    @Test
+    public void testCastUnsupported() {
+        assertThatThrownBy(() -> engine.query(select(cast(k("22"), BLOB))))
+                .isExactlyInstanceOf(OperationNotSupportedRuntimeException.class);
     }
 
     @Test
     public void testWith() throws DatabaseEngineException {
-        assumeFalse("MySQL doesn't support WITH", engine.getDialect() == Dialect.MYSQL);
+        assumeFalse(engine.getDialect() == Dialect.MYSQL, "MySQL doesn't support WITH");
 
         create5ColumnsEntity();
 
@@ -1977,20 +1935,20 @@ public class EngineGeneralTest {
                 .build());
 
         final With with = with("friends", select(all())
-                                                .from(table("TEST")))
+                .from(table("TEST")))
                 .then(
                         select(column("COL5").alias("name"))
-                        .from(table("friends"))
-                        .where(eq(column("COL1"), k(1))));
+                                .from(table("friends"))
+                                .where(eq(column("COL1"), k(1))));
 
         final List<Map<String, ResultColumn>> result = engine.query(with);
 
-        assertEquals("Name must be 'manuel'", "manuel", result.get(0).get("name").toString());
+        assertEquals("manuel", result.get(0).get("name").toString(), "Name must be 'manuel'");
     }
 
     @Test
     public void testWithAll() throws DatabaseEngineException {
-        assumeFalse("MySQL doesn't support WITH", engine.getDialect() == Dialect.MYSQL);
+        assumeFalse(engine.getDialect() == Dialect.MYSQL, "MySQL doesn't support WITH");
 
         create5ColumnsEntity();
 
@@ -2006,23 +1964,23 @@ public class EngineGeneralTest {
         final With with =
                 with("friends",
                         select(all())
-                        .from(table("TEST")))
-                .then(
-                        select(column("COL5").alias("name"))
-                        .from(table("friends"))
-                        .orderby(column("COL5")));
+                                .from(table("TEST")))
+                        .then(
+                                select(column("COL5").alias("name"))
+                                        .from(table("friends"))
+                                        .orderby(column("COL5")));
 
         final List<Map<String, ResultColumn>> result = engine.query(with);
 
-        assertEquals("Name must be 'ana'", "ana", result.get(0).get("name").toString());
-        assertEquals("Name must be 'manuel'", "manuel", result.get(1).get("name").toString());
-        assertEquals("Name must be 'rita'", "rita", result.get(2).get("name").toString());
-        assertEquals("Name must be 'rui'", "rui", result.get(3).get("name").toString());
+        assertEquals("ana", result.get(0).get("name").toString(), "Name must be 'ana'");
+        assertEquals("manuel", result.get(1).get("name").toString(), "Name must be 'manuel'");
+        assertEquals("rita", result.get(2).get("name").toString(), "Name must be 'rita'");
+        assertEquals("rui", result.get(3).get("name").toString(), "Name must be 'rui'");
     }
 
     @Test
     public void testWithMultiple() throws DatabaseEngineException {
-        assumeFalse("MySQL doesn't support WITH", engine.getDialect() == Dialect.MYSQL);
+        assumeFalse(engine.getDialect() == Dialect.MYSQL, "MySQL doesn't support WITH");
 
         create5ColumnsEntity();
 
@@ -2038,16 +1996,16 @@ public class EngineGeneralTest {
         final With with =
                 with("friendsA",
                         select(all())
-                        .from(table("TEST"))
-                        .where(or(eq(column("COL1"), k(1)), eq(column("COL1"), k(2)))))
+                                .from(table("TEST"))
+                                .where(or(eq(column("COL1"), k(1)), eq(column("COL1"), k(2)))))
 
-                .andWith("friendsB",
-                        select(all())
-                        .from(table("TEST"))
-                        .where(or(eq(column("COL1"), k(3)), eq(column("COL1"), k(4)))))
-                .then(
-                        union(select(all()).from(table("friendsA")),
-                              select(all()).from(table("friendsB"))));
+                        .andWith("friendsB",
+                                select(all())
+                                        .from(table("TEST"))
+                                        .where(or(eq(column("COL1"), k(3)), eq(column("COL1"), k(4)))))
+                        .then(
+                                union(select(all()).from(table("friendsA")),
+                                        select(all()).from(table("friendsB"))));
 
         final List<Map<String, ResultColumn>> result = engine.query(with);
 
@@ -2056,10 +2014,10 @@ public class EngineGeneralTest {
                 .sorted()
                 .collect(Collectors.toList());
 
-        assertEquals("Name must be 'ana'", "ana", resultSorted.get(0));
-        assertEquals("Name must be 'manuel'", "manuel", resultSorted.get(1));
-        assertEquals("Name must be 'rita'", "rita", resultSorted.get(2));
-        assertEquals("Name must be 'rui'", "rui", resultSorted.get(3));
+        assertEquals("ana", resultSorted.get(0), "Name must be 'ana'");
+        assertEquals("manuel", resultSorted.get(1), "Name must be 'manuel'");
+        assertEquals("rita", resultSorted.get(2), "Name must be 'rita'");
+        assertEquals("rui", resultSorted.get(3), "Name must be 'rui'");
     }
 
     @Test
@@ -2079,8 +2037,8 @@ public class EngineGeneralTest {
                 select(caseWhen().when(eq(column("COL5"), k("teste")), k("LOL")).alias("case"))
                         .from(table("TEST")));
 
-        assertEquals("COL5 must be LOL", "LOL", result.get(0).get("case").toString());
-        assertEquals("COL5 must be LOL", "LOL", result.get(3).get("case").toString());
+        assertEquals("LOL", result.get(0).get("case").toString(), "COL5 must be LOL");
+        assertEquals("LOL", result.get(3).get("case").toString(), "COL5 must be LOL");
     }
 
     @Test
@@ -2097,14 +2055,14 @@ public class EngineGeneralTest {
 
         List<Map<String, ResultColumn>> result = engine.query(
                 select(caseWhen().when(eq(column("COL5"), k("teste")), k("LOL"))
-                               .otherwise(k("ROFL")).alias("case"))
+                        .otherwise(k("ROFL")).alias("case"))
                         .from(table("TEST"))
         );
 
-        assertEquals("COL5 must be LOL", "LOL", result.get(0).get("case").toString());
-        assertEquals("COL5 must be ROFL", "ROFL", result.get(1).get("case").toString());
-        assertEquals("COL5 must be ROFL", "ROFL", result.get(2).get("case").toString());
-        assertEquals("COL5 must be LOL", "LOL", result.get(3).get("case").toString());
+        assertEquals("LOL", result.get(0).get("case").toString(), "COL5 must be LOL");
+        assertEquals("ROFL", result.get(1).get("case").toString(), "COL5 must be ROFL");
+        assertEquals("ROFL", result.get(2).get("case").toString(), "COL5 must be ROFL");
+        assertEquals("LOL", result.get(3).get("case").toString(), "COL5 must be LOL");
     }
 
     @Test
@@ -2123,16 +2081,16 @@ public class EngineGeneralTest {
 
         List<Map<String, ResultColumn>> result = engine.query(
                 select(caseWhen().when(eq(column("COL5"), k("teste")), k("LOL"))
-                                .when(eq(column("COL5"), k("pomme de terre")), k("KEK"))
-                                .otherwise(k("ROFL")).alias("case"))
+                        .when(eq(column("COL5"), k("pomme de terre")), k("KEK"))
+                        .otherwise(k("ROFL")).alias("case"))
                         .from(table("TEST"))
         );
 
-        assertEquals("COL5 must be LOL", "LOL", result.get(0).get("case").toString());
-        assertEquals("COL5 must be ROFL", "ROFL", result.get(1).get("case").toString());
-        assertEquals("COL5 must be ROFL", "ROFL", result.get(2).get("case").toString());
-        assertEquals("COL5 must be LOL", "LOL", result.get(3).get("case").toString());
-        assertEquals("COL5 must be KEK", "KEK", result.get(4).get("case").toString());
+        assertEquals("LOL", result.get(0).get("case").toString(), "COL5 must be LOL");
+        assertEquals("ROFL", result.get(1).get("case").toString(), "COL5 must be ROFL");
+        assertEquals("ROFL", result.get(2).get("case").toString(), "COL5 must be ROFL");
+        assertEquals("LOL", result.get(3).get("case").toString(), "COL5 must be LOL");
+        assertEquals("KEK", result.get(4).get("case").toString(), "COL5 must be KEK");
     }
 
     @Test
@@ -2215,7 +2173,7 @@ public class EngineGeneralTest {
         final Query query =
                 select(
                         concat(delimiter, column("COL2"), column("COL3")).alias("concat"))
-                .from(table("TEST"));
+                        .from(table("TEST"));
 
         return engine.query(query);
     }
@@ -2253,10 +2211,10 @@ public class EngineGeneralTest {
 
         final List<Map<String, ResultColumn>> result = engine.query(query);
 
-        assertFalse("COL2 should be false", result.get(0).get("COL2").toBoolean());
-        assertFalse("COL5_NOT_NULL should be false", result.get(0).get("COL5_NOT_NULL").toBoolean());
-        assertTrue("COL2 should be true", result.get(1).get("COL2").toBoolean());
-        assertTrue("COL5_NOT_NULL should be true", result.get(1).get("COL5_NOT_NULL").toBoolean());
+        assertFalse(result.get(0).get("COL2").toBoolean(), "COL2 should be false");
+        assertFalse(result.get(0).get("COL5_NOT_NULL").toBoolean(), "COL5_NOT_NULL should be false");
+        assertTrue(result.get(1).get("COL2").toBoolean(), "COL2 should be true");
+        assertTrue(result.get(1).get("COL5_NOT_NULL").toBoolean(), "COL5_NOT_NULL should be true");
     }
 
     @Test
@@ -2273,28 +2231,28 @@ public class EngineGeneralTest {
         engine.persist("TEST", entry().set("COL1", 5).set("COL5", "d")
                 .build());
 
-        final String[] letters = new String[] {"a", "b", "c", "d", "d"};
+        final String[] letters = new String[]{"a", "b", "c", "d", "d"};
         final Collection<Expression> queries = Arrays.stream(letters)
                 .map(literal ->
                         select(column("COL5"))
-                        .from(table("TEST"))
-                        .where(eq(column("COL5"), k(literal))))
+                                .from(table("TEST"))
+                                .where(eq(column("COL5"), k(literal))))
                 .collect(Collectors.toList());
 
         final Expression query = union(queries);
         final List<Map<String, ResultColumn>> result = engine.query(query);
 
-        assertEquals("Must return 4 results due to distinct property", 4, result.size());
+        assertEquals(4, result.size(), "Must return 4 results due to distinct property");
 
         final List<String> resultSorted = result.stream()
                 .map(row -> row.get("COL5").toString())
                 .sorted()
                 .collect(Collectors.toList());
 
-        assertEquals("COL5 must be a", "a", resultSorted.get(0));
-        assertEquals("COL5 must be b", "b", resultSorted.get(1));
-        assertEquals("COL5 must be c", "c", resultSorted.get(2));
-        assertEquals("COL5 must be d", "d", resultSorted.get(3));
+        assertEquals("a", resultSorted.get(0), "COL5 must be a");
+        assertEquals("b", resultSorted.get(1), "COL5 must be b");
+        assertEquals("c", resultSorted.get(2), "COL5 must be c");
+        assertEquals("d", resultSorted.get(3), "COL5 must be d");
     }
 
     @Test
@@ -2311,39 +2269,39 @@ public class EngineGeneralTest {
         engine.persist("TEST", entry().set("COL1", 5).set("COL5", "d")
                 .build());
 
-        final int[] ids = new int[] {1, 2, 3, 4, 5};
+        final int[] ids = new int[]{1, 2, 3, 4, 5};
         final Collection<Expression> queries = Arrays.stream(ids)
                 .mapToObj(literal ->
                         select(column("COL5"))
-                        .from(table("TEST"))
-                        .where(eq(column("COL1"), k(literal))))
+                                .from(table("TEST"))
+                                .where(eq(column("COL1"), k(literal))))
                 .collect(Collectors.toList());
 
         final Expression query = union(queries).all();
         final List<Map<String, ResultColumn>> result = engine.query(query);
 
-        assertEquals("Must return 5 results", 5, result.size());
+        assertEquals(5, result.size(), "Must return 5 results");
 
         final List<String> resultSorted = result.stream()
                 .map(row -> row.get("COL5").toString())
                 .sorted()
                 .collect(Collectors.toList());
 
-        assertEquals("COL5 must be a", "a", resultSorted.get(0));
-        assertEquals("COL5 must be b", "b", resultSorted.get(1));
-        assertEquals("COL5 must be c", "c", resultSorted.get(2));
-        assertEquals("COL5 must be d", "d", resultSorted.get(3));
-        assertEquals("COL5 must be d", "d", resultSorted.get(4));
+        assertEquals("a", resultSorted.get(0), "COL5 must be a");
+        assertEquals("b", resultSorted.get(1), "COL5 must be b");
+        assertEquals("c", resultSorted.get(2), "COL5 must be c");
+        assertEquals("d", resultSorted.get(3), "COL5 must be d");
+        assertEquals("d", resultSorted.get(4), "COL5 must be d");
     }
 
     @Test
     public void testValues() throws DatabaseEngineException {
         final Values values =
                 values("id", "name")
-                    .row(k(1), k("ana"))
-                    .row(k(2), k("fred"))
-                    .row(k(3), k("manuel"))
-                    .row(k(4), k("rita"));
+                        .row(k(1), k("ana"))
+                        .row(k(2), k("fred"))
+                        .row(k(3), k("manuel"))
+                        .row(k(4), k("rita"));
 
         final List<Map<String, ResultColumn>> result = engine.query(values);
 
@@ -2357,38 +2315,36 @@ public class EngineGeneralTest {
                 .sorted()
                 .collect(Collectors.toList());
 
-        assertEquals("id must be 1", new Integer(1), ids.get(0));
-        assertEquals("id must be 2", new Integer(2), ids.get(1));
-        assertEquals("id must be 3", new Integer(3), ids.get(2));
-        assertEquals("id must be 4", new Integer(4), ids.get(3));
+        assertEquals(1, ids.get(0), "id must be 1");
+        assertEquals(2, ids.get(1), "id must be 2");
+        assertEquals(3, ids.get(2), "id must be 3");
+        assertEquals(4, ids.get(3), "id must be 4");
 
-        assertEquals("name must be 'ana'", "ana", names.get(0));
-        assertEquals("name must be 'fred'", "fred", names.get(1));
-        assertEquals("name must be 'manuel'", "manuel", names.get(2));
-        assertEquals("name must be 'rita'", "rita", names.get(3));
+        assertEquals("ana", names.get(0), "name must be 'ana'");
+        assertEquals("fred", names.get(1), "name must be 'fred'");
+        assertEquals("manuel", names.get(2), "name must be 'manuel'");
+        assertEquals("rita", names.get(3), "name must be 'rita'");
     }
 
-    @Test(expected = DatabaseEngineRuntimeException.class)
-    public void testValuesNoAliases() throws DatabaseEngineException {
+    @Test
+    public void testValuesNoAliases() {
         final Values values =
                 values()
-                    .row(k(1), k("ana"))
-                    .row(k(2), k("fred"))
-                    .row(k(3), k("manuel"))
-                    .row(k(4), k("rita"));
-        try {
-            engine.query(values);
-        } catch (DatabaseEngineRuntimeException e) {
-            assertEquals("Values requires aliases to avoid ambiguous columns names.", e.getMessage());
-            throw e;
-        }
+                        .row(k(1), k("ana"))
+                        .row(k(2), k("fred"))
+                        .row(k(3), k("manuel"))
+                        .row(k(4), k("rita"));
+
+        assertThatThrownBy(() -> engine.query(values))
+                .isExactlyInstanceOf(DatabaseEngineRuntimeException.class)
+                .hasMessage("Values requires aliases to avoid ambiguous columns names.");
     }
 
     @Test
     public void testLargeValues() throws DatabaseEngineException {
         final Values values = values("long", "uuid");
 
-        for (int i = 0 ; i < 256 ; i++) {
+        for (int i = 0; i < 256; i++) {
             values.row(k(ThreadLocalRandom.current().nextLong()),
                     k(UUID.randomUUID().toString()));
         }
@@ -2461,7 +2417,7 @@ public class EngineGeneralTest {
 
         List<Map<String, ResultColumn>> query = engine.query(select(mod(column("COL1"), column("COL4")).alias("MODULO")).from(table("TEST")));
 
-        assertEquals("result ok?", 2, (int) query.get(0).get("MODULO").toInt());
+        assertEquals(2, query.get(0).get("MODULO").toInt(), "result ok?");
 
     }
 
@@ -2481,10 +2437,10 @@ public class EngineGeneralTest {
                         )
         );
 
-        assertEquals("result ok?", 1000, (long) query.get(0).get("timestamp").toLong());
-        assertEquals("result ok?", 1, (int) query.get(0).get("first").toInt());
-        assertEquals("result ok?", 2L, (long) query.get(0).get("second").toLong());
-        assertEquals("result ok?", 3.0, query.get(0).get("third").toDouble(), 0.0);
+        assertEquals(1000, query.get(0).get("timestamp").toLong(), "result ok?");
+        assertEquals(1, query.get(0).get("first").toInt(), "result ok?");
+        assertEquals(2L, query.get(0).get("second").toLong(), "result ok?");
+        assertEquals(3.0, query.get(0).get("third").toDouble(), 0.0, "result ok?");
     }
 
     @Test
@@ -2557,21 +2513,14 @@ public class EngineGeneralTest {
 
         engine.addEntity(entity);
 
-        engine.persist("TEST", entry().set("COL1", 1).set("COL5", "teste")
-                                      .build());
-        engine.persist("TEST", entry().set("COL1", 2).set("COL5", "xpto")
-                                      .build());
-        engine.persist("TEST", entry().set("COL1", 3).set("COL5", "xpto")
-                                      .build());
-        engine.persist("TEST", entry().set("COL1", 4).set("COL5", "teste")
-                                      .build());
-        engine.persist("TEST", entry().set("COL1", 5).set("COL5", "pomme de terre")
-                                      .build());
+        engine.persist("TEST", entry().set("COL1", 1).set("COL5", "teste").build());
+        engine.persist("TEST", entry().set("COL1", 2).set("COL5", "xpto").build());
+        engine.persist("TEST", entry().set("COL1", 3).set("COL5", "xpto").build());
+        engine.persist("TEST", entry().set("COL1", 4).set("COL5", "teste").build());
+        engine.persist("TEST", entry().set("COL1", 5).set("COL5", "pomme de terre").build());
 
-        engine.persist("TEST2", entry().set("COL1", 1).set("COL2", "update1")
-                                      .build());
-        engine.persist("TEST2", entry().set("COL1", 5).set("COL2", "update2")
-                                      .build());
+        engine.persist("TEST2", entry().set("COL1", 1).set("COL2", "update1").build());
+        engine.persist("TEST2", entry().set("COL1", 5).set("COL2", "update2").build());
 
         final Update updateFrom =
                 update(table("TEST"))
@@ -2654,8 +2603,8 @@ public class EngineGeneralTest {
         engine.executePS("test");
         List<Map<String, ResultColumn>> res = engine.getPSResultSet("test");
 
-        assertEquals("col1 ok?", 1, (int) res.get(0).get("COL1").toInt());
-        assertTrue("col2 ok?", res.get(0).get("COL2").toBoolean());
+        assertEquals(1, res.get(0).get("COL1").toInt(), "col1 ok?");
+        assertTrue(res.get(0).get("COL2").toBoolean(), "col2 ok?");
     }
 
     @Test
@@ -2675,8 +2624,8 @@ public class EngineGeneralTest {
 
         List<Map<String, ResultColumn>> res = engine.query("SELECT * FROM " + quotize("TEST", engine.escapeCharacter()));
 
-        assertEquals("col1 ok?", 2, (int) res.get(0).get("COL1").toInt());
-        assertTrue("col2 ok?", res.get(0).get("COL2").toBoolean());
+        assertEquals(2, res.get(0).get("COL1").toInt(), "col1 ok?");
+        assertTrue(res.get(0).get("COL2").toBoolean(), "col2 ok?");
     }
 
     @Test
@@ -2702,12 +2651,12 @@ public class EngineGeneralTest {
         metaMap.put("COL5", STRING);
         metaMap.put("COL6", BLOB);
 
-        assertEquals("meta ok?", metaMap, engine.getMetadata("TEST"));
+        assertEquals(metaMap, engine.getMetadata("TEST"), "meta ok?");
     }
 
     @Test
     public void getMetadataOnATableThatDoesNotExistTest() throws DatabaseEngineException {
-        assertTrue("get metadata on table that does not exist is empty", engine.getMetadata("TableThatDoesNotExist").isEmpty());
+        assertTrue(engine.getMetadata("TableThatDoesNotExist").isEmpty(), "get metadata on table that does not exist is empty");
     }
 
     @Test
@@ -2723,7 +2672,7 @@ public class EngineGeneralTest {
 
         List<Map<String, ResultColumn>> result = engine.query(select(all()).from(table("TEST")).where(eq(column("COL5"), k("ADEUS' or 1 = 1 " + engine.commentCharacter()))));
 
-        assertEquals("Testing sql injection", 0, result.size());
+        assertEquals(0, result.size(), "Testing sql injection");
     }
 
     @Test
@@ -2772,11 +2721,9 @@ public class EngineGeneralTest {
      */
     @Test
     public void testBlobPersistNull() throws Exception {
-        DbEntity entity = dbEntity().name("TEST").addColumn("COL1", STRING).addColumn("COL2", BLOB)
-                                    .build();
+        DbEntity entity = dbEntity().name("TEST").addColumn("COL1", STRING).addColumn("COL2", BLOB).build();
         engine.addEntity(entity);
-        EntityEntry entry = entry().set("COL1", "CENINHAS").set("COL2", null)
-                                   .build();
+        EntityEntry entry = entry().set("COL1", "CENINHAS").set("COL2", null).build();
 
         engine.persist("TEST", entry);
 
@@ -2839,7 +2786,6 @@ public class EngineGeneralTest {
         assertEquals("CENINHAS", result.get(0).get("COL1").toString());
         assertArrayEquals(bb, result.get(0).get("COL2").toBlob());
 
-
         Update upd = update(table("TEST")).set(eq(column("COL2"), lit("?"))).where(eq(column("COL1"), k("CENINHAS")));
 
         engine.createPreparedStatement("upd", upd);
@@ -2855,7 +2801,6 @@ public class EngineGeneralTest {
         result = engine.query(select(all()).from(table("TEST")));
         assertEquals("CENINHAS", result.get(0).get("COL1").toString());
         assertArrayEquals(bb2, result.get(0).get("COL2").toBlob());
-
     }
 
     @Test
@@ -2915,8 +2860,8 @@ public class EngineGeneralTest {
                 .addColumn("COL4", LONG)
                 .addColumn("COL5", STRING)
                 .pkFields("COL1");
-        engine.addEntity(entity
-                .build());
+        engine.addEntity(entity.build());
+
         Map<String, DbColumnType> test = engine.getMetadata("TEST");
         assertEquals(INT, test.get("COL1"));
         assertEquals(BOOLEAN, test.get("COL2"));
@@ -2996,7 +2941,7 @@ public class EngineGeneralTest {
         engine2.updateEntity(entity.build());
 
         // as the fields were removed the entity mapping ignores the fields.
-        System.out.println("> " + engine2.getMetadata("TEST"));
+        logger.info("{}", engine2.getMetadata("TEST"));
         entry = entry().set("COL1", 2).set("COL2", true).set("COL3", 2d).set("COL4", 1L).set("COL5", "c")
                 .build();
         engine2.persist("TEST", entry);
@@ -3055,31 +3000,28 @@ public class EngineGeneralTest {
                 .set("COL5", "1")
                 .build();
 
-        try {
-            schemaNoneEngine.persist(entity.getName(), entry);
-            fail("Should throw an exception if trying to persist an entity before calling addEntity/updateEntity a first time");
-        } catch (final DatabaseEngineException e) {
-            assertTrue("Should fail because the entity is still unknown to this DatabaseEngine instance",
-                e.getMessage().contains("Unknown entity"));
-        }
+        assertThatCode(() -> schemaNoneEngine.persist(entity.getName(), entry))
+                .as("Should fail because the entity is still unknown to this DatabaseEngine instance")
+                .isExactlyInstanceOf(DatabaseEngineException.class)
+                .hasMessageContaining("Unknown entity");
 
         schemaNoneEngine.updateEntity(entity);
 
-        assertTrue("DatabaseEngine should be aware of the entity even with a NONE schema policy.", schemaNoneEngine.containsEntity(entity.getName()));
+        assertTrue(schemaNoneEngine.containsEntity(entity.getName()), "DatabaseEngine should be aware of the entity even with a NONE schema policy.");
 
         // Persist the entry and make sure it was successful
         schemaNoneEngine.persist(entity.getName(), entry);
         List<Map<String, ResultColumn>> result = schemaNoneEngine.query(select(all()).from(table("TEST")));
 
-        assertEquals("There should be only one entry in the table.", 1, result.size());
+        assertEquals(1, result.size(), "There should be only one entry in the table.");
 
         Map<String, ResultColumn> resultEntry = result.get(0);
 
-        assertEquals("COL1 was successfully inserted", 1, resultEntry.get("COL1").toInt().intValue());
-        assertEquals("COL2 was successfully inserted", true, resultEntry.get("COL2").toBoolean());
-        assertEquals("COL3 was successfully inserted", 1.0, resultEntry.get("COL3").toDouble(), 0);
-        assertEquals("COL4 was successfully inserted", 1L, resultEntry.get("COL4").toLong().longValue());
-        assertEquals("COL5 was successfully inserted", "1", resultEntry.get("COL5").toString());
+        assertEquals(1, resultEntry.get("COL1").toInt(), "COL1 was successfully inserted");
+        assertEquals(true, resultEntry.get("COL2").toBoolean(), "COL2 was successfully inserted");
+        assertEquals(1.0, resultEntry.get("COL3").toDouble(), 0, "COL3 was successfully inserted");
+        assertEquals(1L, resultEntry.get("COL4").toLong(), "COL4 was successfully inserted");
+        assertEquals("1", resultEntry.get("COL5").toString(), "COL5 was successfully inserted");
     }
 
     /**
@@ -3103,13 +3045,12 @@ public class EngineGeneralTest {
                 .pkFields("COL1")
                 .build();
 
-        try {
+        assertThatCode(() -> {
             schemaNoneEngine.updateEntity(entity);
             schemaNoneEngine.query(select(all()).from(table(entity.getName())));
-            fail("Should have failed because updateEntity with schema policy NONE doesn't execute DDL");
-        } catch (final DatabaseEngineException e) {
-            // Should fail because because updateEntity with schema policy NONE doesn't execute DDL
-        }
+        })
+                .as("Should fail because updateEntity with schema policy NONE doesn't execute DDL")
+                .isInstanceOf(DatabaseEngineException.class);
     }
 
     @Test
@@ -3233,7 +3174,6 @@ public class EngineGeneralTest {
 
         List<Map<String, ResultColumn>> result = engine.query(select(all()).from(table("TEST")));
         assertEquals("CENINHAS", result.get(0).get("COL1").toString());
-        System.out.println(result.get(0).get("COL2"));
         assertNull(result.get(0).get("COL2").toString());
     }
 
@@ -3315,7 +3255,6 @@ public class EngineGeneralTest {
         result = engine.query(select(all()).from(table("TEST")));
         assertEquals("CENINHAS", result.get(0).get("COL1").toString());
         assertEquals(updateClob, result.get(0).get("COL2").toString());
-
     }
 
     @Test
@@ -3402,8 +3341,8 @@ public class EngineGeneralTest {
 
         final List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table(STM_TABLE)));
         for (Map<String, ResultColumn> stringResultColumnMap : query) {
-            System.out.println(stringResultColumnMap);
-            assertTrue("Assert Stream Name with id", stringResultColumnMap.get(STM_NAME).toString().endsWith(stringResultColumnMap.get(STM_ID).toString()));
+            logger.info("result: {}", stringResultColumnMap);
+            assertTrue(stringResultColumnMap.get(STM_NAME).toString().endsWith(stringResultColumnMap.get(STM_ID).toString()), "Assert Stream Name with id");
         }
 
     }
@@ -3438,7 +3377,7 @@ public class EngineGeneralTest {
 
         final List<Map<String, ResultColumn>> query = engine.query("SELECT * FROM " + quotize("MYTEST", engine.escapeCharacter()));
         for (Map<String, ResultColumn> stringResultColumnMap : query) {
-            System.out.println(stringResultColumnMap);
+            logger.info("result: {}", stringResultColumnMap);
             assertTrue(stringResultColumnMap.get("COL2").toString().endsWith(stringResultColumnMap.get("COL1").toString()));
         }
         engine.close();
@@ -3456,8 +3395,7 @@ public class EngineGeneralTest {
         engine.executeUpdate(truncate);
 
         final List<Map<String, ResultColumn>> test = engine.query(select(all()).from(table("TEST")));
-        assertTrue("Test truncate query empty?", test.isEmpty());
-
+        assertTrue(test.isEmpty(), "Test truncate query empty?");
     }
 
     @Test
@@ -3484,13 +3422,13 @@ public class EngineGeneralTest {
         // Check whether the schema matches
         final Map<String, DbColumnType> metaMap = new LinkedHashMap<>();
         metaMap.put("timestamp", INT);
-        assertEquals("Metamap ok?", metaMap, engine.getMetadata(newName));
+        assertEquals(metaMap, engine.getMetadata(newName), "Metamap ok?");
 
         // Check the data
         List<Map<String, ResultColumn>> resultSet = engine.query(select(all()).from(table(newName)));
-        assertEquals("Count ok?", 1, resultSet.size());
+        assertEquals(1, resultSet.size(), "Count ok?");
 
-        assertEquals("Content ok?", 20, (int) resultSet.get(0).get("timestamp").toInt());
+        assertEquals(20, resultSet.get(0).get("timestamp").toInt(), "Content ok?");
 
         dropSilently(newName);
     }
@@ -3523,7 +3461,7 @@ public class EngineGeneralTest {
                 .build());
 
         List<Map<String, ResultColumn>> query = engine.query(
-            select(all()).from(table("TEST")).where(like(udf("lower", column("COL5")), k("%teste%")))
+                select(all()).from(table("TEST")).where(like(udf("lower", column("COL5")), k("%teste%")))
         );
         assertEquals(3, query.size());
         query = engine.query(select(all()).from(table("TEST")).where(like(udf("lower", column("COL5")), k("%tt%"))));
@@ -3546,9 +3484,9 @@ public class EngineGeneralTest {
         engine.persist("TEST", entry().set("COL1", 1).set("COL2", true)
                 .build());
         List<Map<String, ResultColumn>> test = engine.query(select(all()).from(table("TEST")));
-        assertEquals("col1 ok?", 1, (int) test.get(0).get("COL1").toInt());
-        assertTrue("col2 ok?", test.get(0).get("COL2").toBoolean());
-        assertEquals("col4 ok?", 1L, (long) test.get(0).get("COL4").toLong());
+        assertEquals(1, test.get(0).get("COL1").toInt(), "col1 ok?");
+        assertTrue(test.get(0).get("COL2").toBoolean(), "col2 ok?");
+        assertEquals(1L, test.get(0).get("COL4").toLong(), "col4 ok?");
 
     }
 
@@ -3567,41 +3505,41 @@ public class EngineGeneralTest {
         engine.persist("TEST", entry().set("COL1", 1).set("COL2", true)
                 .build());
         List<Map<String, ResultColumn>> test = engine.query(select(all()).from(table("TEST")).orderby(column("COL4")));
-        assertEquals("col4 ok?", 1L, (long) test.get(0).get("COL4").toLong());
+        assertEquals(1L, test.get(0).get("COL4").toLong(), "col4 ok?");
 
         engine.persist("TEST", entry().set("COL1", 1).set("COL2", true).set("COL4", 2)
                 .build(), false);
         test = engine.query(select(all()).from(table("TEST")).orderby(column("COL4")));
-        assertEquals("col4 ok?", 2L, (long) test.get(1).get("COL4").toLong());
+        assertEquals(2L, test.get(1).get("COL4").toLong(), "col4 ok?");
 
         engine.persist("TEST", entry().set("COL1", 1).set("COL2", true).build());
         test = engine.query(select(all()).from(table("TEST")).orderby(column("COL4")));
-        assertEquals("col4 ok?", 3L, (long) test.get(2).get("COL4").toLong());
+        assertEquals(3L, test.get(2).get("COL4").toLong(), "col4 ok?");
 
         engine.persist("TEST", entry().set("COL1", 1).set("COL2", true).set("COL4", 4)
                 .build(), false);
         test = engine.query(select(all()).from(table("TEST")).orderby(column("COL4")));
-        assertEquals("col4 ok?", 4L, (long) test.get(3).get("COL4").toLong());
+        assertEquals(4L, test.get(3).get("COL4").toLong(), "col4 ok?");
 
         engine.persist("TEST", entry().set("COL1", 1).set("COL2", true)
                 .build());
         test = engine.query(select(all()).from(table("TEST")).orderby(column("COL4")));
-        assertEquals("col4 ok?", 5L, (long) test.get(4).get("COL4").toLong());
+        assertEquals(5L, test.get(4).get("COL4").toLong(), "col4 ok?");
 
         engine.persist("TEST", entry().set("COL1", 1).set("COL2", true).set("COL4", 6)
                 .build(), false);
         test = engine.query(select(all()).from(table("TEST")).orderby(column("COL4")));
-        assertEquals("col4 ok?", 6L, (long) test.get(5).get("COL4").toLong());
+        assertEquals(6L, test.get(5).get("COL4").toLong(), "col4 ok?");
 
         engine.persist("TEST", entry().set("COL1", 1).set("COL2", true).set("COL4", 7)
                 .build(), false);
         test = engine.query(select(all()).from(table("TEST")).orderby(column("COL4")));
-        assertEquals("col4 ok?", 7L, (long) test.get(6).get("COL4").toLong());
+        assertEquals(7L, test.get(6).get("COL4").toLong(), "col4 ok?");
 
         engine.persist("TEST", entry().set("COL1", 1).set("COL2", true)
                 .build());
         test = engine.query(select(all()).from(table("TEST")).orderby(column("COL4")));
-        assertEquals("col4 ok?", 8L, (long) test.get(7).get("COL4").toLong());
+        assertEquals(8L, test.get(7).get("COL4").toLong(), "col4 ok?");
     }
 
     /**
@@ -3629,13 +3567,13 @@ public class EngineGeneralTest {
      */
     private void create5ColumnsEntityWithPrimaryKey() throws DatabaseEngineException {
         final DbEntity entity = dbEntity().name("TEST")
-                                          .addColumn("COL1", INT)
-                                          .addColumn("COL2", BOOLEAN)
-                                          .addColumn("COL3", DOUBLE)
-                                          .addColumn("COL4", LONG)
-                                          .addColumn("COL5", STRING)
-                                          .pkFields("COL1")
-                                          .build();
+                .addColumn("COL1", INT)
+                .addColumn("COL2", BOOLEAN)
+                .addColumn("COL3", DOUBLE)
+                .addColumn("COL4", LONG)
+                .addColumn("COL5", STRING)
+                .pkFields("COL1")
+                .build();
 
         engine.addEntity(entity);
     }
@@ -3693,9 +3631,9 @@ public class EngineGeneralTest {
 
         final List<Map<String, ResultColumn>> query = engine.query(select(all()).from(table("TEST")).where(eq(column("COL1"), k(1))).andWhere(eq(column("COL5"), k("teste"))));
 
-        assertEquals("Resultset must have only one result", 1, query.size());
-        assertEquals("COL1 must be 1", 1, query.get(0).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be teste", "teste", query.get(0).get("COL5").toString());
+        assertEquals(1, query.size(), "Resultset must have only one result");
+        assertEquals(1, query.get(0).get("COL1").toInt(), "COL1 must be 1");
+        assertEquals("teste", query.get(0).get("COL5").toString(), "COL5 must be teste");
     }
 
     @Test
@@ -3728,9 +3666,9 @@ public class EngineGeneralTest {
                         )
         );
 
-        assertEquals("Resultset must have only one result", 1, query.size());
-        assertEquals("COL1 must be 1", 1, query.get(0).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be teste", "teste", query.get(0).get("COL5").toString());
+        assertEquals(1, query.size(), "Resultset must have only one result");
+        assertEquals(1, query.get(0).get("COL1").toInt(), "COL1 must be 1");
+        assertEquals("teste", query.get(0).get("COL5").toString(), "COL5 must be teste");
     }
 
     @Test
@@ -3763,11 +3701,11 @@ public class EngineGeneralTest {
                         )
         );
 
-        assertEquals("Resultset must have only one result", 2, query.size());
-        assertEquals("COL1 must be 1", 1, query.get(0).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be teste", "teste", query.get(0).get("COL5").toString());
-        assertEquals("COL1 must be 1", 4, query.get(1).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be teste", "tesTte", query.get(1).get("COL5").toString());
+        assertEquals(2, query.size(), "Resultset must have only one result");
+        assertEquals(1, query.get(0).get("COL1").toInt(), "COL1 must be 1");
+        assertEquals("teste", query.get(0).get("COL5").toString(), "COL5 must be teste");
+        assertEquals(4, query.get(1).get("COL1").toInt(), "COL1 must be 1");
+        assertEquals("tesTte", query.get(1).get("COL5").toString(), "COL5 must be teste");
     }
 
     @Test
@@ -3790,11 +3728,11 @@ public class EngineGeneralTest {
                         .orderby(column("COL1").asc())
         );
 
-        assertEquals("Resultset must have only 2 results", 2, query.size());
-        assertEquals("COL1 must be 1", 1, query.get(0).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be TESTE,teste", "TESTE,teste", query.get(0).get("agg").toString());
-        assertEquals("COL1 must be 2", 2, query.get(1).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be TeStE,tesTte", "TeStE,tesTte", query.get(1).get("agg").toString());
+        assertEquals(2, query.size(), "Resultset must have only 2 results");
+        assertEquals(1, query.get(0).get("COL1").toInt(), "COL1 must be 1");
+        assertEquals("TESTE,teste", query.get(0).get("agg").toString(), "COL5 must be TESTE,teste");
+        assertEquals(2, query.get(1).get("COL1").toInt(), "COL1 must be 2");
+        assertEquals("TeStE,tesTte", query.get(1).get("agg").toString(), "COL5 must be TeStE,tesTte");
     }
 
     @Test
@@ -3817,17 +3755,16 @@ public class EngineGeneralTest {
                         .orderby(column("COL1").asc())
         );
 
-        assertEquals("Resultset must have only 2 results", 2, query.size());
-        assertEquals("COL1 must be 1", 1, query.get(0).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be TESTE;teste", "TESTE;teste", query.get(0).get("agg").toString());
-        assertEquals("COL1 must be 2", 2, query.get(1).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be TeStE;tesTte", "TeStE;tesTte", query.get(1).get("agg").toString());
+        assertEquals(2, query.size(), "Resultset must have only 2 results");
+        assertEquals(1, query.get(0).get("COL1").toInt(), "COL1 must be 1");
+        assertEquals("TESTE;teste", query.get(0).get("agg").toString(), "COL5 must be TESTE;teste");
+        assertEquals(2, query.get(1).get("COL1").toInt(), "COL1 must be 2");
+        assertEquals("TeStE;tesTte", query.get(1).get("agg").toString(), "COL5 must be TeStE;tesTte");
     }
 
     @Test
     public void testStringAggDistinct() throws DatabaseEngineException {
-        assumeTrue("This test is only valid for engines that support StringAggDistinct",
-                this.engine.isStringAggDistinctCapable());
+        assumeTrue(this.engine.isStringAggDistinctCapable(), "This test is only valid for engines that support StringAggDistinct");
 
         create5ColumnsEntity();
 
@@ -3847,11 +3784,11 @@ public class EngineGeneralTest {
                         .orderby(column("COL1").asc())
         );
 
-        assertEquals("Resultset must have only 2 results", 2, query.size());
-        assertEquals("COL1 must be 1", 1, query.get(0).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be teste", "teste", query.get(0).get("agg").toString());
-        assertEquals("COL1 must be 2", 2, query.get(1).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be TeStE,tesTte", "TeStE,tesTte", query.get(1).get("agg").toString());
+        assertEquals(2, query.size(), "Resultset must have only 2 results");
+        assertEquals(1, query.get(0).get("COL1").toInt(), "COL1 must be 1");
+        assertEquals("teste", query.get(0).get("agg").toString(), "COL5 must be teste");
+        assertEquals(2, query.get(1).get("COL1").toInt(), "COL1 must be 2");
+        assertEquals("TeStE,tesTte", query.get(1).get("agg").toString(), "COL5 must be TeStE,tesTte");
     }
 
     @Test
@@ -3874,35 +3811,33 @@ public class EngineGeneralTest {
                         .orderby(column("COL1").asc())
         );
 
-        assertEquals("Resultset must have only 2 results", 2, query.size());
-        assertEquals("COL1 must be 1", 1, query.get(0).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be 1,1", "1,1", query.get(0).get("agg").toString());
-        assertEquals("COL1 must be 2", 2, query.get(1).get("COL1").toInt().intValue());
-        assertEquals("COL5 must be 2,2", "2,2", query.get(1).get("agg").toString());
+        assertEquals(2, query.size(), "Resultset must have only 2 results");
+        assertEquals(1, query.get(0).get("COL1").toInt(), "COL1 must be 1");
+        assertEquals("1,1", query.get(0).get("agg").toString(), "COL5 must be 1,1");
+        assertEquals(2, query.get(1).get("COL1").toInt(), "COL1 must be 2");
+        assertEquals("2,2", query.get(1).get("agg").toString(), "COL5 must be 2,2");
     }
 
     @Test
     public void dropPrimaryKeyWithOneColumnTest() throws Exception {
-        assumeFalse("CockroachDB doesn't support dropping primary key without adding a new one in the same transaction",
-                DatabaseEngineDriver.fromEngine(config.engine) == DatabaseEngineDriver.COCKROACHDB);
+        assumeFalse(DatabaseEngineDriver.fromEngine(config.engine) == DatabaseEngineDriver.COCKROACHDB, "CockroachDB doesn't support dropping primary key without adding a new one in the same transaction");
 
         final DbEntity entity = dbEntity()
-                        .name("TEST")
-                        .addColumn("COL1", INT)
-                        .addColumn("COL2", BOOLEAN)
-                        .addColumn("COL3", DOUBLE)
-                        .addColumn("COL4", LONG)
-                        .addColumn("COL5", STRING)
-                        .pkFields("COL1")
-                        .build();
+                .name("TEST")
+                .addColumn("COL1", INT)
+                .addColumn("COL2", BOOLEAN)
+                .addColumn("COL3", DOUBLE)
+                .addColumn("COL4", LONG)
+                .addColumn("COL5", STRING)
+                .pkFields("COL1")
+                .build();
         engine.addEntity(entity);
         engine.executeUpdate(dropPK(table("TEST")));
     }
 
     @Test
     public void dropPrimaryKeyWithTwoColumnsTest() throws Exception {
-        assumeFalse("CockroachDB doesn't support dropping primary key without adding a new one in the same transaction",
-                DatabaseEngineDriver.fromEngine(config.engine) == DatabaseEngineDriver.COCKROACHDB);
+        assumeFalse(DatabaseEngineDriver.fromEngine(config.engine) == DatabaseEngineDriver.COCKROACHDB, "CockroachDB doesn't support dropping primary key without adding a new one in the same transaction");
 
         final DbEntity entity = dbEntity()
                 .name("TEST")
@@ -3931,9 +3866,8 @@ public class EngineGeneralTest {
 
         engine.addEntity(entity);
 
-        engine.executeUpdate(new AlterColumn(table("TEST"), new DbColumn.Builder().name("COL1").type(DbColumnType.INT).addConstraint(DbColumnConstraint
-                .NOT_NULL)
-                .build()));
+        engine.executeUpdate(new AlterColumn(table("TEST"),
+                new DbColumn.Builder().name("COL1").type(DbColumnType.INT).addConstraint(DbColumnConstraint.NOT_NULL).build()));
     }
 
     @Test
@@ -3971,12 +3905,12 @@ public class EngineGeneralTest {
         engine.executeUpdate("INSERT INTO " + quotize("TEST", ec) + " (" + quotize("COL1", ec) + ") VALUES (10)");
 
         List<Map<String, ResultColumn>> test = engine.query(select(all()).from(table("TEST")));
-        assertEquals("Check size of records", 1, test.size());
+        assertEquals(1, test.size(), "Check size of records");
         Map<String, ResultColumn> record = test.get(0);
-        assertEquals("Check COL1", 10, record.get("COL1").toInt().intValue());
-        assertEquals("Check COL2", false, record.get("COL2").toBoolean());
-        assertEquals("Check COL3", 2.2d, record.get("COL3").toDouble(), 0);
-        assertEquals("Check COL4", 3L, record.get("COL4").toLong().longValue());
+        assertEquals(10, record.get("COL1").toInt(), "Check COL1");
+        assertEquals(false, record.get("COL2").toBoolean(), "Check COL2");
+        assertEquals(2.2d, record.get("COL3").toDouble(), 0, "Check COL3");
+        assertEquals(3L, record.get("COL4").toLong(), "Check COL4");
 
 
         final DbEntity entity1 = entity
@@ -3995,15 +3929,15 @@ public class EngineGeneralTest {
         connection2.updateEntity(entity1);
 
         test = connection2.query(select(all()).from(table("TEST")));
-        assertEquals("Check size of records", 1, test.size());
+        assertEquals(1, test.size(), "Check size of records");
         record = test.get(0);
-        assertEquals("Check COL1", 10, record.get("COL1").toInt().intValue());
-        assertEquals("Check COL2", false, record.get("COL2").toBoolean());
-        assertEquals("Check COL3", 2.2d, record.get("COL3").toDouble(), 1e-9);
-        assertEquals("Check COL4", 3L, record.get("COL4").toLong().longValue());
-        assertEquals("Check COL5", "mantorras", record.get("COL5").toString());
-        assertEquals("Check COL6", true, record.get("COL6").toBoolean());
-        assertEquals("Check COL7", 7, record.get("COL7").toInt().intValue());
+        assertEquals(10, record.get("COL1").toInt(), "Check COL1");
+        assertEquals(false, record.get("COL2").toBoolean(), "Check COL2");
+        assertEquals(2.2d, record.get("COL3").toDouble(), 1e-9, "Check COL3");
+        assertEquals(3L, record.get("COL4").toLong(), "Check COL4");
+        assertEquals("mantorras", record.get("COL5").toString(), "Check COL5");
+        assertEquals(true, record.get("COL6").toBoolean(), "Check COL6");
+        assertEquals(7, record.get("COL7").toInt(), "Check COL7");
         connection2.close();
     }
 
@@ -4023,10 +3957,10 @@ public class EngineGeneralTest {
         engine.persist("TEST", entry().build());
         Map<String, ResultColumn> row = engine.query(select(all()).from(table("TEST"))).get(0);
 
-        assertEquals("", 1, row.get("COL1").toInt().intValue());
-        assertFalse("", row.get("COL2").toBoolean());
-        assertEquals("", 2.2d, row.get("COL3").toDouble(), 0D);
-        assertEquals("", 3L, row.get("COL4").toLong().longValue());
+        assertEquals(1, row.get("COL1").toInt(), "");
+        assertFalse(row.get("COL2").toBoolean(), "");
+        assertEquals(2.2d, row.get("COL3").toDouble(), 0D, "");
+        assertEquals(3L, row.get("COL4").toLong(), "");
     }
 
     @Test
@@ -4058,46 +3992,46 @@ public class EngineGeneralTest {
             final int testStringLength = testString.codePointCount(0, testString.length());
             engine.persist("TEST", entry().set("COL1", i).set("COL5", testString).build());
 
-        final Name col5 = column("COL5");
-        final Map<String, ResultColumn> queryResult = engine.query(
-                        select(
-                                upper(col5).alias(Function.UPPER),
-                                lower(col5).alias(Function.LOWER),
-                                subString(col5, 2, 2).alias("substring1"),
+            final Name col5 = column("COL5");
+            final Map<String, ResultColumn> queryResult = engine.query(
+                            select(
+                                    upper(col5).alias(Function.UPPER),
+                                    lower(col5).alias(Function.LOWER),
+                                    subString(col5, 2, 2).alias("substring1"),
                                     subString(col5, k(2), minus(length(col5), k(testStringLength - 2))).alias("substring2"),
-                                ascii(col5).alias(Function.ASCII),
-                                length(col5).alias(Function.CHAR_LENGTH)
-                        )
+                                    ascii(col5).alias(Function.ASCII),
+                                    length(col5).alias(Function.CHAR_LENGTH)
+                            )
                                     .from(table("TEST"))
                                     .where(eq(column("COL1"), k(i)))
                     )
-                .get(0);
+                    .get(0);
 
-        softly.assertThat(queryResult.get(Function.UPPER).toString())
+            softly.assertThat(queryResult.get(Function.UPPER).toString())
                     .as("text '%s' in uppercase", testString)
-                .isEqualTo(testString.toUpperCase());
+                    .isEqualTo(testString.toUpperCase());
 
-        softly.assertThat(queryResult.get(Function.LOWER).toString())
+            softly.assertThat(queryResult.get(Function.LOWER).toString())
                     .as("text '%s' in lowercase", testString)
-                .isEqualTo(testString.toLowerCase());
+                    .isEqualTo(testString.toLowerCase());
 
-        softly.assertThat(queryResult.get("substring1").toString())
+            softly.assertThat(queryResult.get("substring1").toString())
                     .as("substring of text '%s'", testString)
-                // start position is 0-based in Java, 1-based in SQL
-                // SQL start: 2, length: 2 ─> Java start (inclusive): 1, end (exclusive): 1 + 2 = 3
-                .isEqualTo(testString.substring(1, 3));
+                    // start position is 0-based in Java, 1-based in SQL
+                    // SQL start: 2, length: 2 ─> Java start (inclusive): 1, end (exclusive): 1 + 2 = 3
+                    .isEqualTo(testString.substring(1, 3));
 
-        softly.assertThat(queryResult.get("substring2").toString())
+            softly.assertThat(queryResult.get("substring2").toString())
                     .as("substring of text '%s'", testString)
                     // SQL start: 2, length: len - {length - 2} ─> Java start: 1, end: 1 + (length - (length - 2)) = 3
-                .isEqualTo(testString.substring(1, 3));
+                    .isEqualTo(testString.substring(1, 3));
 
-        final char asciiVal = testString.charAt(0);
-        softly.assertThat(queryResult.get(Function.ASCII).toInt())
-                .as("ascii for '%s' in '%s' is %d", asciiVal, testString, (int) asciiVal)
-                .isEqualTo(asciiVal);
+            final char asciiVal = testString.charAt(0);
+            softly.assertThat(queryResult.get(Function.ASCII).toInt())
+                    .as("ascii for '%s' in '%s' is %d", asciiVal, testString, asciiVal)
+                    .isEqualTo(asciiVal);
 
-        softly.assertThat(queryResult.get(Function.CHAR_LENGTH).toInt())
+            softly.assertThat(queryResult.get(Function.CHAR_LENGTH).toInt())
                     .as("text '%s' length", testString)
                     .isEqualTo(testStringLength);
         }
@@ -4109,8 +4043,8 @@ public class EngineGeneralTest {
     public void internalFunctionTest() throws DatabaseEngineException {
         create5ColumnsEntity();
         engine.persist("TEST", entry().set("COL5", "OLA").build());
-        assertEquals("text is uppercase", "ola", engine.query(select(f("LOWER", column("COL5")).alias("RES")).from(table("TEST"))).get(0).get("RES")
-                .toString());
+        assertEquals("ola", engine.query(select(f("LOWER", column("COL5")).alias("RES")).from(table("TEST"))).get(0).get("RES")
+                .toString(), "text is uppercase");
     }
 
     @Test
@@ -4141,7 +4075,7 @@ public class EngineGeneralTest {
                 .set(map)
                 .build();
 
-        assertEquals("entry's hashCode() matches map's hashCode()", map.hashCode(), entry.hashCode());
+        assertEquals(map.hashCode(), entry.hashCode(), "entry's hashCode() matches map's hashCode()");
     }
 
     /**
@@ -4157,22 +4091,17 @@ public class EngineGeneralTest {
 
         try (final DatabaseEngine tryEngine = this.engine) {
             connReference.set(tryEngine.getConnection());
-            assertFalse("close() method should not be called within the try-with-resources block, for an existing DatabaseEngine",
-                    connReference.get().isClosed());
+            assertFalse(connReference.get().isClosed(), "close() method should not be called within the try-with-resources block, for an existing DatabaseEngine");
         }
 
-        assertTrue("close() method should be called after exiting try-with-resources block, for an existing DatabaseEngine",
-                connReference.get().isClosed());
+        assertTrue(connReference.get().isClosed(), "close() method should be called after exiting try-with-resources block, for an existing DatabaseEngine");
 
         try (final DatabaseEngine tryEngine = DatabaseFactory.getConnection(properties)) {
             connReference.set(tryEngine.getConnection());
-            assertFalse("close() method should not be called within the try-with-resources block, for a DatabaseEngine created in the block",
-                    connReference.get().isClosed());
+            assertFalse(connReference.get().isClosed(), "close() method should not be called within the try-with-resources block, for a DatabaseEngine created in the block");
         }
 
-        assertTrue("close() method should be called after exiting try-with-resources block, for a DatabaseEngine created in the block",
-                connReference.get().isClosed());
-
+        assertTrue(connReference.get().isClosed(), "close() method should be called after exiting try-with-resources block, for a DatabaseEngine created in the block");
     }
 
     /**
@@ -4219,20 +4148,20 @@ public class EngineGeneralTest {
 
         final ResultIterator resultIterator = engine.iterator(select(all()).from(table("TEST")));
 
-        assertEquals("The current row count should be 0 if the iteration hasn't started", 0, resultIterator.getCurrentRowCount());
+        assertEquals(0, resultIterator.getCurrentRowCount(), "The current row count should be 0 if the iteration hasn't started");
 
         // If the .next() method is called once then the current row count should be updated to 1
         resultIterator.next();
 
-        assertEquals("The current row count is equal to 1", 1,resultIterator.getCurrentRowCount());
+        assertEquals(1, resultIterator.getCurrentRowCount(), "The current row count is equal to 1");
 
         // If for the same iterator the .nextResult() method is called 3 additional
         // times then the current row count should be updated to 4
-        for(int i = 0; i < 3; i++) {
+        for (int i = 0; i < 3; i++) {
             resultIterator.nextResult();
         }
 
-        assertEquals("The current row count is equal to 4", 4, resultIterator.getCurrentRowCount());
+        assertEquals(4, resultIterator.getCurrentRowCount(), "The current row count is equal to 4");
     }
 
     /**
@@ -4282,11 +4211,11 @@ public class EngineGeneralTest {
         create5ColumnsEntityWithPrimaryKey();
 
         EntityEntry entry = entry().set("COL1", 2)
-                                   .set("COL2", false)
-                                   .set("COL3", 2D)
-                                   .set("COL4", 3L)
-                                   .set("COL5", "ADEUS")
-                                   .build();
+                .set("COL2", false)
+                .set("COL3", 2D)
+                .set("COL4", 3L)
+                .set("COL5", "ADEUS")
+                .build();
 
         // Add the same entry twice (repeated value for COL1, id)
         engine.persist("TEST", entry);
@@ -4314,11 +4243,11 @@ public class EngineGeneralTest {
         create5ColumnsEntityWithPrimaryKey();
 
         EntityEntry entry = entry().set("COL1", 2)
-                                   .set("COL2", false)
-                                   .set("COL3", 2D)
-                                   .set("COL4", 3L)
-                                   .set("COL5", "ADEUS")
-                                   .build();
+                .set("COL2", false)
+                .set("COL3", 2D)
+                .set("COL4", 3L)
+                .set("COL5", "ADEUS")
+                .build();
 
         // Add the same entry twice (repeated value for COL1, id)
         engine.addBatch("TEST", entry);

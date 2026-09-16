@@ -19,7 +19,7 @@ package com.feedzai.commons.sql.abstraction.dml;
 import com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder;
 import com.google.common.collect.ImmutableList;
 import org.assertj.core.api.AbstractObjectAssert;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.util.Collection;
 import java.util.HashSet;

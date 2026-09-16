@@ -18,37 +18,28 @@ package com.feedzai.commons.sql.abstraction.engine.impl.sqlserver;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
 import com.feedzai.commons.sql.abstraction.engine.impl.abs.AbstractEngineSchemaTest;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
-import org.junit.Ignore;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
-
-import java.util.Collection;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
 
 /**
  * @author Rui Vilao (rui.vilao@feedzai.com)
  * @since 2.0.0
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass(allowZeroInvocations = true)
+@DatabaseConfigurationSource(vendors = "sqlserver")
 public class SqlServerEngineSchemaTest extends AbstractEngineSchemaTest {
-
-
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations("sqlserver");
-    }
 
     @Override
     @Test
-    @Ignore("Microsoft Sql Server doesn't support setting schema per session")
+    @Disabled("Microsoft Sql Server doesn't support setting schema per session")
     public void udfTimesTwoTest() {
     }
 
     @Override
     @Test
-    @Ignore("Microsoft Sql Server doesn't respect fetch size unless we use a server cursor, but that seems unnecessary" +
+    @Disabled("Microsoft Sql Server doesn't respect fetch size unless we use a server cursor, but that seems unnecessary" +
             " because by default it uses adaptative buffering and doesn't fetch all results into memory." +
             "See https://docs.microsoft.com/en-us/sql/connect/jdbc/using-adaptive-buffering")
     public void testFetchSize() {
@@ -56,7 +47,7 @@ public class SqlServerEngineSchemaTest extends AbstractEngineSchemaTest {
 
     @Override
     @Test
-    @Ignore("Microsoft Sql Server doesn't support setting schema per session")
+    @Disabled("Microsoft Sql Server doesn't support setting schema per session")
     public void testCreateSameEntityDifferentSchemas() {
     }
 
