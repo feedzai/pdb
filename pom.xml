@@ -782,7 +782,7 @@
         <profile>
             <id>cockroach</id>
             <properties>
-                <image.cockroach>cockroachdb/cockroach:v22.2.7</image.cockroach>
+                <image.cockroach>cockroachdb/cockroach:latest-v26.4</image.cockroach>
             </properties>
             <build>
                 <plugins>
@@ -793,7 +793,6 @@
                             <systemProperties>
                                 <instances>cockroach</instances>
                             </systemProperties>
-                            <excludedGroups>com.feedzai.commons.sql.abstraction.engine.impl.cockroach.SkipTestCockroachDB</excludedGroups>
                         </configuration>
                     </plugin>
 

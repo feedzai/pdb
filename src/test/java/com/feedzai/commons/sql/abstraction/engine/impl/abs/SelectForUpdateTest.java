@@ -22,14 +22,12 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineTimeoutException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
-import com.feedzai.commons.sql.abstraction.engine.impl.cockroach.SkipTestCockroachDB;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
 import org.assertj.core.api.Assertions;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-import org.junit.experimental.categories.Category;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 
@@ -64,10 +62,6 @@ import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProper
  * @since 2.8.4
  */
 @RunWith(Parameterized.class)
-// Cockroach doesn't respect FOR UPDATE. It will execute transactions with Serializable isolation and we need
-// to handle errors when updating the same item concurrently on the client side
-// (see https://www.cockroachlabs.com/docs/v19.2/postgresql-compatibility#locking-and-for-update).
-@Category(SkipTestCockroachDB.class)
 public class SelectForUpdateTest {
     /**
      * DB table used in the test.
