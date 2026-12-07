@@ -18,8 +18,6 @@ package com.feedzai.commons.sql.abstraction.engine.impl.cockroach;
 import com.feedzai.commons.sql.abstraction.engine.impl.postgresql.PostgreSqlEngineSchemaTest;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
-import org.junit.Ignore;
-import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 
@@ -36,17 +34,5 @@ public class CockroachDBEngineSchemaTest extends PostgreSqlEngineSchemaTest {
     @Parameterized.Parameters
     public static Collection<DatabaseConfiguration> data() throws Exception {
         return DatabaseTestUtil.loadConfigurations("cockroach");
-    }
-
-    @Override
-    @Test
-    @Ignore("CockroachDB doesn't support stored procedures; see https://github.com/cockroachdb/cockroach/issues/17511")
-    public void udfGetOneTest() {
-    }
-
-    @Override
-    @Test
-    @Ignore("CockroachDB doesn't support stored procedures; see https://github.com/cockroachdb/cockroach/issues/17511")
-    public void udfTimesTwoTest() {
     }
 }

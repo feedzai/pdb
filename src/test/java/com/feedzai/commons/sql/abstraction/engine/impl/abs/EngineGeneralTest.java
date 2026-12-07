@@ -37,6 +37,7 @@ import com.feedzai.commons.sql.abstraction.dml.result.ResultIterator;
 import com.feedzai.commons.sql.abstraction.engine.AbstractDatabaseEngine;
 import com.feedzai.commons.sql.abstraction.engine.ConnectionResetException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
+import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineDriver;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineRuntimeException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
@@ -44,7 +45,6 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseFactoryException;
 import com.feedzai.commons.sql.abstraction.engine.MappedEntity;
 import com.feedzai.commons.sql.abstraction.engine.NameAlreadyExistsException;
 import com.feedzai.commons.sql.abstraction.engine.OperationNotSupportedRuntimeException;
-import com.feedzai.commons.sql.abstraction.engine.impl.cockroach.SkipTestCockroachDB;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.BlobTest;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
@@ -63,7 +63,6 @@ import org.assertj.core.data.Offset;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-import org.junit.experimental.categories.Category;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 import org.slf4j.Logger;
@@ -1600,9 +1599,6 @@ public class EngineGeneralTest {
     }
 
     @Test
-    @Category(SkipTestCockroachDB.class)
-    // unimplemented in CockroachDB: views do not currently support * expressions
-    // https://github.com/cockroachdb/cockroach/issues/10028
     public void createAndDropViewTest() throws DatabaseEngineException {
         create5ColumnsEntity();
 
@@ -1614,9 +1610,6 @@ public class EngineGeneralTest {
     }
 
     @Test
-    @Category(SkipTestCockroachDB.class)
-    // unimplemented in CockroachDB: views do not currently support * expressions
-    // https://github.com/cockroachdb/cockroach/issues/10028
     public void createOrReplaceViewTest() throws DatabaseEngineException {
         create5ColumnsEntity();
 
@@ -3906,10 +3899,11 @@ public class EngineGeneralTest {
     }
 
     @Test
-    @Category(SkipTestCockroachDB.class)
     public void dropPrimaryKeyWithOneColumnTest() throws Exception {
-        DbEntity entity =
-                dbEntity()
+        assumeFalse("CockroachDB doesn't support dropping primary key without adding a new one in the same transaction",
+                DatabaseEngineDriver.fromEngine(config.engine) == DatabaseEngineDriver.COCKROACHDB);
+
+        final DbEntity entity = dbEntity()
                         .name("TEST")
                         .addColumn("COL1", INT)
                         .addColumn("COL2", BOOLEAN)
@@ -3923,18 +3917,19 @@ public class EngineGeneralTest {
     }
 
     @Test
-    @Category(SkipTestCockroachDB.class)
     public void dropPrimaryKeyWithTwoColumnsTest() throws Exception {
-        DbEntity entity =
-                dbEntity()
-                        .name("TEST")
-                        .addColumn("COL1", INT)
-                        .addColumn("COL2", BOOLEAN)
-                        .addColumn("COL3", DOUBLE)
-                        .addColumn("COL4", LONG)
-                        .addColumn("COL5", STRING)
-                        .pkFields("COL1", "COL4")
-                        .build();
+        assumeFalse("CockroachDB doesn't support dropping primary key without adding a new one in the same transaction",
+                DatabaseEngineDriver.fromEngine(config.engine) == DatabaseEngineDriver.COCKROACHDB);
+
+        final DbEntity entity = dbEntity()
+                .name("TEST")
+                .addColumn("COL1", INT)
+                .addColumn("COL2", BOOLEAN)
+                .addColumn("COL3", DOUBLE)
+                .addColumn("COL4", LONG)
+                .addColumn("COL5", STRING)
+                .pkFields("COL1", "COL4")
+                .build();
         engine.addEntity(entity);
         engine.executeUpdate(dropPK(table("TEST")));
     }
@@ -3959,7 +3954,6 @@ public class EngineGeneralTest {
     }
 
     @Test
-    @Category(SkipTestCockroachDB.class)
     public void alterColumnToDifferentTypeTest() throws DatabaseEngineException {
         DbEntity entity =
                 dbEntity()
