@@ -13,32 +13,23 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.feedzai.commons.sql.abstraction.engine.impl.abs;
+package com.feedzai.commons.sql.abstraction.engine;
 
 import com.feedzai.commons.sql.abstraction.ddl.DbEntity;
-import com.feedzai.commons.sql.abstraction.engine.AbstractDatabaseEngine;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseFactoryException;
-import com.feedzai.commons.sql.abstraction.engine.NameAlreadyExistsException;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
-import mockit.Capturing;
-import mockit.Expectations;
-import mockit.Mock;
-import mockit.MockUp;
-import mockit.Verifications;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
+import org.mockito.stubbing.Answer;
 
-import java.sql.SQLException;
-import java.sql.Statement;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 import java.util.Properties;
 
 import static com.feedzai.commons.sql.abstraction.engine.EngineTestUtils.buildEntity;
@@ -47,6 +38,16 @@ import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProper
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
+import static org.junit.Assert.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 /**
  * Tests closing a {@link DatabaseEngine} to make sure all resources are cleaned up correctly.
@@ -111,38 +112,61 @@ public class EngineCloseTest {
      * <p>
      * Each entity is associated with 3 prepared statements. This test ensures that 3 PSs per entity are closed.
      *
-     * @param preparedStatementMock       The mock to check number of closed prepared statements.
-     * @throws DatabaseEngineException    If something goes wrong while adding an entity to the engine.
-     * @throws SQLException               If an error occurs while closing the DB engine.
-     * @throws NameAlreadyExistsException If trying to create two statements with the same name.
+     * @throws Exception If anything goes wrong in the test.
      * @since 2.1.13
      */
     @Test
-    public void closingAnEngineShouldFlushAndCloseInsertPSsAndCloseCachedPSs(@Capturing final Statement preparedStatementMock)
-            throws DatabaseEngineException, SQLException, NameAlreadyExistsException {
+    public void closingAnEngineShouldFlushAndCloseInsertPSsAndCloseCachedPSs() throws Exception {
+
+        // Spy the engine and its connection so that every PreparedStatement created through the
+        // connection can be captured and inspected (replaces jMockit's @Capturing Statement).
+        final Connection testConnection = spy(this.engine.getConnection());
+        ((AbstractDatabaseEngine) this.engine).conn = testConnection;
+        this.engine = spy(this.engine);
+
+        // Capture every PreparedStatement created by the connection. Each is a Mockito mock (not a
+        // spy over a real statement) so no SQL is actually executed against the database - this
+        // mirrors jMockit's @Capturing Statement, which fully mocked every Statement instance - and
+        // its close()/executeBatch() invocations can be counted afterwards.
+        final List<PreparedStatement> preparedStatements = new ArrayList<>();
+        final Answer<PreparedStatement> preparedStatementAnswer = invocation -> {
+            final PreparedStatement ps = mock(PreparedStatement.class);
+            preparedStatements.add(ps);
+            return ps;
+        };
+
+        doAnswer(preparedStatementAnswer).when(testConnection).prepareStatement(anyString());
+        doAnswer(preparedStatementAnswer).when(testConnection).prepareStatement(anyString(), anyInt());
+        doAnswer(preparedStatementAnswer).when(testConnection).prepareStatement(anyString(), anyInt(), anyInt());
+        doAnswer(preparedStatementAnswer).when(testConnection).prepareStatement(anyString(), anyInt(), anyInt(), anyInt());
+        doAnswer(preparedStatementAnswer).when(testConnection).prepareStatement(anyString(), any(int[].class));
+        doAnswer(preparedStatementAnswer).when(testConnection).prepareStatement(anyString(), any(String[].class));
 
         engine.addEntity(buildEntity("ENTITY-1"));
         engine.addEntity(buildEntity("ENTITY-2"));
+
+        final List<PreparedStatement> entityPSs = new ArrayList<>(preparedStatements);
+
         engine.createPreparedStatement("PS-1", "SELECT * FROM ENTITY-1");
         engine.createPreparedStatement("PS-2", "SELECT * FROM ENTITY-2");
 
         // Prevent the temporary statements, created while dropping entities, from affecting the
         // number of close() invocations
-        new MockUp<AbstractDatabaseEngine>() {
-            @Mock
-            void dropEntity(final DbEntity entity) { }
-        };
-
-        // Force invocation counting to start here
-        new Expectations() {{ }};
+        doNothing()
+                .when(this.engine)
+                .dropEntity(any(DbEntity.class));
 
         engine.close();
 
-        new Verifications() {{
-            preparedStatementMock.close(); times = 2 * 3 + 2;   // {2 entities} x {PSs per entity} + {cached PSs}
-            preparedStatementMock.executeBatch(); times = 2 * 3;   // {2 entities} x {PSs per entity}
-        }};
+        assertEquals("Expected 3 PS per entity (2 entities).", 6, entityPSs.size());
+        assertEquals("Expected 2 explicit PSs.", 2, preparedStatements.size() - entityPSs.size());
 
+        for (final PreparedStatement ps : entityPSs) {
+            verify(ps, times(1).description("All insert PSs should be flushed via executeBatch")).executeBatch();
+        }
+
+        for (final PreparedStatement ps : preparedStatements) {
+            verify(ps, times(1).description("All insert PSs and cached PSs should be closed")).close();
+        }
     }
-
 }
