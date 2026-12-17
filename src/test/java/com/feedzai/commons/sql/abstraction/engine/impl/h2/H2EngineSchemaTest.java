@@ -17,16 +17,11 @@ package com.feedzai.commons.sql.abstraction.engine.impl.h2;
 
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
-import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
 import com.feedzai.commons.sql.abstraction.engine.impl.abs.AbstractEngineSchemaTest;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
-import org.junit.Ignore;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
-
-import java.util.Collection;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
 
 import static com.feedzai.commons.sql.abstraction.engine.impl.abs.AbstractEngineSchemaTest.Ieee754Support.SUPPORTED_STRINGS;
 
@@ -34,13 +29,9 @@ import static com.feedzai.commons.sql.abstraction.engine.impl.abs.AbstractEngine
  * @author Joao Silva (joao.silva@feedzai.com)
  * @since 2.0.0
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass(allowZeroInvocations = true)
+@DatabaseConfigurationSource(vendors = "h2")
 public class H2EngineSchemaTest extends AbstractEngineSchemaTest {
-
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations("h2");
-    }
 
     @Override
     protected Ieee754Support getIeee754Support() {
@@ -49,7 +40,7 @@ public class H2EngineSchemaTest extends AbstractEngineSchemaTest {
 
     @Override
     @Test
-    @Ignore("H2 respects the fetch size, but takes a *very* long time to timeout on closing the DatabaseEngine/ResultSet")
+    @Disabled("H2 respects the fetch size, but takes a *very* long time to timeout on closing the DatabaseEngine/ResultSet")
     public void testFetchSize() {
     }
 
@@ -75,21 +66,6 @@ public class H2EngineSchemaTest extends AbstractEngineSchemaTest {
     @Override
     protected void dropSchema(final DatabaseEngine engine, final String schema) throws DatabaseEngineException {
         engine.executeUpdate("DROP SCHEMA IF EXISTS \"" + schema + "\" CASCADE");
-    }
-
-    /**
-     * Checks whether the current connection to H2 is local or to a remote server.
-     *
-     * This method won't throw exceptions, if there is any problem the connection will be considered local.
-     *
-     * @return {@code true} if the connection is local, {@code false} otherwise.
-     */
-    private boolean checkIsLocalH2() {
-        try (final DatabaseEngine engine = DatabaseFactory.getConnection(properties)) {
-            return "0".equals(engine.getConnection().getClientInfo("numServers"));
-        } catch (final Exception ex) {
-            return true;
-        }
     }
 
     public static int GetOne() {

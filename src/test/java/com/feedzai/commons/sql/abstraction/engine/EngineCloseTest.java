@@ -18,10 +18,12 @@ package com.feedzai.commons.sql.abstraction.engine;
 import com.feedzai.commons.sql.abstraction.ddl.DbEntity;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.stubbing.Answer;
 
 import java.sql.Connection;
@@ -31,14 +33,12 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
+import java.util.stream.Stream;
 
 import static com.feedzai.commons.sql.abstraction.engine.EngineTestUtils.buildEntity;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -57,19 +57,20 @@ import static org.mockito.Mockito.verify;
  * @author David Fialho (david.fialho@feedzai.com)
  * @since 2.1.13
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@MethodSource("data")
 public class EngineCloseTest {
 
     protected DatabaseEngine engine;
     protected Properties properties;
 
-    // Parameters
+    @Parameter(0)
     protected DatabaseConfiguration config;
+
+    @Parameter(1)
     protected String schemaPolicy;
 
-    @Parameterized.Parameters
-    public static Collection<Object[]> data() throws Exception {
-
+    public static Stream<Arguments.ArgumentSet> data() throws Exception {
         final Collection<DatabaseConfiguration> configurations = DatabaseTestUtil.loadConfigurations();
         final Collection<String> schemaPolicies = Arrays.asList(
                 "drop-create",
@@ -78,31 +79,19 @@ public class EngineCloseTest {
                 "none"
         );
 
-        final ArrayList<Object[]> data = new ArrayList<>();
-        for (final DatabaseConfiguration configuration : configurations) {
-            for (final String schemaPolicy : schemaPolicies) {
-                data.add(new Object[]{configuration, schemaPolicy});
-            }
-        }
-
-        return data;
+        return configurations.stream()
+                .flatMap(config -> schemaPolicies.stream()
+                        .map(schemaPolicy -> argumentSet(
+                                String.format("[%s] %s", config.vendor, schemaPolicy),
+                                config, schemaPolicy
+                        ))
+                );
     }
 
-    public EngineCloseTest(final DatabaseConfiguration config, final String schemaPolicy) {
-        this.config = config;
-        this.schemaPolicy = schemaPolicy;
-    }
-
-    @Before
+    @BeforeEach
     public void setUp() throws DatabaseFactoryException {
-        properties = new Properties() {{
-            setProperty(JDBC, config.jdbc);
-            setProperty(USERNAME, config.username);
-            setProperty(PASSWORD, config.password);
-            setProperty(ENGINE, config.engine);
-            setProperty(SCHEMA_POLICY, schemaPolicy);
-        }};
-
+        this.properties = this.config.toProperties();
+        properties.setProperty(SCHEMA_POLICY, this.schemaPolicy);
         engine = DatabaseFactory.getConnection(properties);
     }
 
@@ -158,8 +147,8 @@ public class EngineCloseTest {
 
         engine.close();
 
-        assertEquals("Expected 3 PS per entity (2 entities).", 6, entityPSs.size());
-        assertEquals("Expected 2 explicit PSs.", 2, preparedStatements.size() - entityPSs.size());
+        assertEquals(6, entityPSs.size(), "Expected 3 PS per entity (2 entities).");
+        assertEquals(2, preparedStatements.size() - entityPSs.size(), "Expected 2 explicit PSs.");
 
         for (final PreparedStatement ps : entityPSs) {
             verify(ps, times(1).description("All insert PSs should be flushed via executeBatch")).executeBatch();

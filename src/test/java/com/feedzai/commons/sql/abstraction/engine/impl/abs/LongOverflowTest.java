@@ -23,15 +23,14 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseEngine;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -39,14 +38,10 @@ import java.util.Properties;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.all;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.select;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.table;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
 import static com.feedzai.commons.sql.abstraction.util.StringUtils.quotize;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * Tests persistence of long values. This is a regression test for https://github.com/feedzai/pdb/issues/27,
@@ -54,10 +49,10 @@ import static org.junit.Assert.assertNotNull;
  * use of a double when reading from a ResultSet.
  *
  * @author Paulo Leitao (paulo.leitao@feedzai.com)
- *
  * @since 2.1.5
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@DatabaseConfigurationSource
 public class LongOverflowTest {
 
     /*
@@ -92,33 +87,13 @@ public class LongOverflowTest {
 
     private DatabaseEngine dbEngine;
 
-    /**
-     * Configurations the test will run with, set them in connection.properties and ensure
-     * they are included in the -Dinstances VM args.
-     *
-     * @return  The configurations under which the test runs.
-     */
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
-
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
-
-    @Before
+    @BeforeEach
     public void createTestTable() throws Exception {
-        // Connect to db
-        Properties dbProps = new Properties() {
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "create-drop");
-            }
-        };
+        final Properties dbProps = this.config.toProperties();
+        dbProps.setProperty(SCHEMA_POLICY, "create-drop");
         dbEngine = DatabaseFactory.getConnection(dbProps);
 
         // Create table
@@ -153,8 +128,8 @@ public class LongOverflowTest {
         String PS_NAME = "MyPS";
         final String ec = dbEngine.escapeCharacter();
         final String insertQuery = "INSERT INTO " + quotize(TEST_TABLE, ec) +
-            "(" + quotize(PK_COL, ec) + ", " + quotize(LONG_COL, ec) + ", " + quotize(DBL_COL_1, ec) + ", " + quotize(DBL_COL_2, ec) +
-            ") VALUES (?,?,?,?)";
+                "(" + quotize(PK_COL, ec) + ", " + quotize(LONG_COL, ec) + ", " + quotize(DBL_COL_1, ec) + ", " + quotize(DBL_COL_2, ec) +
+                ") VALUES (?,?,?,?)";
 
         dbEngine.createPreparedStatement(PS_NAME, insertQuery);
         dbEngine.clearParameters(PS_NAME);
@@ -172,8 +147,8 @@ public class LongOverflowTest {
         String PS_NAME = "MyPS";
         final String ec = dbEngine.escapeCharacter();
         final String insertQuery = "INSERT INTO " + quotize(TEST_TABLE, ec) +
-            "(" + quotize(PK_COL, ec) + ", " + quotize(LONG_COL, ec) + ", " + quotize(DBL_COL_1, ec) + ", " + quotize(DBL_COL_2, ec) +
-            ") VALUES (?,?,?,?)";
+                "(" + quotize(PK_COL, ec) + ", " + quotize(LONG_COL, ec) + ", " + quotize(DBL_COL_1, ec) + ", " + quotize(DBL_COL_2, ec) +
+                ") VALUES (?,?,?,?)";
 
         dbEngine.createPreparedStatement(PS_NAME, insertQuery);
         dbEngine.clearParameters(PS_NAME);
@@ -200,7 +175,7 @@ public class LongOverflowTest {
     /**
      * Creates the EntityEntry used in all tests.
      *
-     * @return  The created EntityEntry.
+     * @return The created EntityEntry.
      */
     private EntityEntry getTestEntry() {
         return new EntityEntry.Builder()
@@ -220,12 +195,12 @@ public class LongOverflowTest {
         assertEquals(1, results.size());
         Map<String, ResultColumn> firstRow = results.get(0);
         assertNotNull(firstRow);
-        assertEquals(ERROR_VALUE, firstRow.get(LONG_COL).toLong().longValue());
-        assertEquals((long) DBL_INT_VALUE, firstRow.get(DBL_COL_1).toLong().longValue());
-        assertEquals((long) DBL_FRAC_VALUE, firstRow.get(DBL_COL_2).toLong().longValue());
+        assertEquals(ERROR_VALUE, firstRow.get(LONG_COL).toLong());
+        assertEquals((long) DBL_INT_VALUE, firstRow.get(DBL_COL_1).toLong());
+        assertEquals((long) DBL_FRAC_VALUE, firstRow.get(DBL_COL_2).toLong());
     }
 
-    @After
+    @AfterEach
     public void cleanup() {
         dbEngine.close();
     }

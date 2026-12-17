@@ -16,51 +16,34 @@
 package com.feedzai.commons.sql.abstraction.engine;
 
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 
-import java.util.Collection;
 import java.util.Properties;
 
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * @author Rui Vilao (rui.vilao@feedzai.com)
  * @since 2.0.0
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@DatabaseConfigurationSource
 public class DatabaseFactoryTest {
 
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
-
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
     @Test
     public void getEngineTest() throws DatabaseFactoryException, ClassNotFoundException {
-        Properties properties = new Properties() {
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "create");
-            }
-        };
-
+        final Properties properties = this.config.toProperties();
+        properties.setProperty(SCHEMA_POLICY, "create");
 
         DatabaseEngine de = DatabaseFactory.getConnection(properties);
 
-        assertEquals("class ok?", Class.forName(config.engine), de.getClass());
+        assertEquals(Class.forName(config.engine), de.getClass(), "class ok?");
     }
 }

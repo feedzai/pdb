@@ -18,6 +18,14 @@ package com.feedzai.commons.sql.abstraction.engine.testconfig;
 import com.google.common.base.MoreObjects;
 
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Properties;
+
+import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
+import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
+import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
+import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA;
+import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
 
 /**
  * A database configuration to be used in PDB with: engine, jdbc, username and password.
@@ -68,6 +76,22 @@ public final class DatabaseConfiguration {
         this.password = password;
         this.vendor = vendor;
         this.schema = schema;
+    }
+
+    /**
+     * Converts this {@link DatabaseConfiguration} to {@link Properties} that can be supplied to create a DB engine.
+     *
+     * @return The properties.
+     */
+    public Properties toProperties() {
+        final Properties properties = new Properties();
+        properties.setProperty(JDBC, this.jdbc);
+        properties.setProperty(USERNAME, this.username);
+        properties.setProperty(PASSWORD, this.password);
+        properties.setProperty(ENGINE, this.engine);
+        Optional.ofNullable(this.schema).ifPresent(scm -> properties.setProperty(SCHEMA, scm));
+
+        return properties;
     }
 
     @Override
@@ -142,6 +166,7 @@ public final class DatabaseConfiguration {
 
         /**
          * Sets the engine.
+         *
          * @param engine The engine.
          * @return This builder.
          */
@@ -153,6 +178,7 @@ public final class DatabaseConfiguration {
 
         /**
          * Sets the JDBC.
+         *
          * @param jdbc The JDBC.
          * @return This builder.
          */
@@ -164,6 +190,7 @@ public final class DatabaseConfiguration {
 
         /**
          * Sets the username.
+         *
          * @param username The username.
          * @return This builder.
          */
@@ -175,6 +202,7 @@ public final class DatabaseConfiguration {
 
         /**
          * Sets the password.
+         *
          * @param password The password.
          * @return This builder.
          */
@@ -186,6 +214,7 @@ public final class DatabaseConfiguration {
 
         /**
          * Sets the vendor.
+         *
          * @param vendor The vendor.
          * @return This builder.
          */
@@ -197,12 +226,30 @@ public final class DatabaseConfiguration {
 
         /**
          * Sets the schema.
+         *
          * @param schema The schema.
          * @return This builder.
          * @since 2.1.6
          */
         public Builder schema(String schema) {
             this.schema = schema;
+
+            return this;
+        }
+
+        /**
+         * Sets all fields from an existing {@link DatabaseConfiguration}.
+         *
+         * @param dbConfig The configuration.
+         * @return This builder.
+         */
+        public Builder from(final DatabaseConfiguration dbConfig) {
+            this.engine = dbConfig.engine;
+            this.jdbc = dbConfig.jdbc;
+            this.username = dbConfig.username;
+            this.password = dbConfig.password;
+            this.vendor = dbConfig.vendor;
+            this.schema = dbConfig.schema;
 
             return this;
         }

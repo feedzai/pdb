@@ -24,20 +24,14 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseFactoryException;
 import com.feedzai.commons.sql.abstraction.engine.DuplicateEngineException;
 import com.feedzai.commons.sql.abstraction.engine.handler.OperationFault;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
-import org.hamcrest.CoreMatchers;
-import org.hamcrest.core.AnyOf;
-import org.hamcrest.core.IsEqual;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.ExpectedException;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 
 import java.sql.Connection;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -48,17 +42,12 @@ import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.dbEntit
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.dbFk;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.select;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.table;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.RETRY_INTERVAL;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.TRANSLATOR;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotEquals;
-import static org.junit.runners.Parameterized.Parameter;
-import static org.junit.runners.Parameterized.Parameters;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
  * Tests engine creation.
@@ -66,34 +55,20 @@ import static org.junit.runners.Parameterized.Parameters;
  * @author Rui Vilao (rui.vilao@feedzai.com)
  * @since 2.0.0
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@DatabaseConfigurationSource
 public class EngineCreateTest {
-    @Rule
-    public ExpectedException expected = ExpectedException.none();
 
     protected Properties properties;
-
-    @Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
 
     @Parameter
     public DatabaseConfiguration config;
 
-
-    @Before
+    @BeforeEach
     public void init() {
-        this.properties = new Properties() {
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "create");
-                setProperty(RETRY_INTERVAL, "1000");
-            }
-        };
+        this.properties = this.config.toProperties();
+        this.properties.setProperty(SCHEMA_POLICY, "create");
+        this.properties.setProperty(RETRY_INTERVAL, "1000");
     }
 
     @Test
@@ -141,18 +116,13 @@ public class EngineCreateTest {
     }
 
     @Test
-    public void duplicationFailsTest() throws DatabaseFactoryException, DuplicateEngineException {
-        expected.expect(DuplicateEngineException.class);
-        expected.expectMessage("Duplicate can only be called if pdb.policy is set to 'create' or 'none'");
-
+    public void duplicationFailsTest() throws DatabaseFactoryException {
         try (final DatabaseEngine engine = DatabaseFactory.getConnection(properties)) {
-            final Properties prop = new Properties() {
-                {
-                    setProperty("pdb.schema_policy", "drop-create");
-                }
-            };
-
-            engine.duplicate(prop, false);
+            final Properties prop = new Properties();
+            prop.setProperty(SCHEMA_POLICY, "drop-create");
+            assertThatThrownBy(() -> engine.duplicate(prop, false))
+                    .isExactlyInstanceOf(DuplicateEngineException.class)
+                    .hasMessage("Duplicate can only be called if pdb.policy is set to 'create' or 'none'");
         }
     }
 
@@ -165,12 +135,11 @@ public class EngineCreateTest {
     }
 
     @Test
-    public void testWithFaultyTranslatorAndFailsTest() throws DatabaseFactoryException {
-        expected.expect(DatabaseFactoryException.class);
-        expected.expectMessage("Provided translator does extend from AbstractTranslator.");
-
+    public void testWithFaultyTranslatorAndFailsTest() {
         properties.setProperty(TRANSLATOR, "java.lang.Object");
-        DatabaseFactory.getConnection(properties);
+        assertThatThrownBy(() -> DatabaseFactory.getConnection(properties))
+                .isExactlyInstanceOf(DatabaseFactoryException.class)
+                .hasMessage("Provided translator does extend from AbstractTranslator.");
     }
 
     @Test
@@ -192,11 +161,9 @@ public class EngineCreateTest {
 
         conn.addEntity(entity);
 
-        expected.expect(DatabaseEngineException.class);
-        expected.expectMessage(CoreMatchers.startsWith(
-                String.format("An error occurred performing an operation on entity '%s'; cause: ", entity.getName())
-        ));
-        conn2.addEntity(entity);
+        assertThatThrownBy(() -> conn2.addEntity(entity))
+                .isExactlyInstanceOf(DatabaseEngineException.class)
+                .hasMessageContaining("An error occurred performing an operation on entity '%s'; cause: ", entity.getName());
     }
 
     /**
@@ -207,12 +174,10 @@ public class EngineCreateTest {
      */
     @Test
     public void testLoadEntityTableDoesNotExist() throws Exception {
-        DatabaseEngine engine = DatabaseFactory.getConnection(properties);
+        try (DatabaseEngine engine = DatabaseFactory.getConnection(properties)) {
 
-        // make sure that entity doesn't exist
-        silentTableDrop(engine, "TEST");
-
-        try {
+            // make sure that entity doesn't exist
+            silentTableDrop(engine, "TEST");
 
             DbEntity entity = dbEntity()
                     .name("TEST")
@@ -220,18 +185,18 @@ public class EngineCreateTest {
                     .pkFields("COL1")
                     .build();
 
-            expected.expect(DatabaseEngineException.class);
-            expected.expectMessage(AnyOf.anyOf(
-                    IsEqual.equalTo("Something went wrong persisting the entity"),
-                    IsEqual.equalTo("Something went wrong handling statement"),
-                    IsEqual.equalTo("Error while mapping variables to database")
-            ));
-            engine.loadEntity(entity);
-
-            // some of the databases will throw the error on loadEntity, the others only on persist
-            engine.persist(entity.getName(), new EntityEntry.Builder().set("COL1", 1).build());
-        } finally {
-            engine.close();
+            assertThatThrownBy(() -> {
+                // some of the databases will throw the error on loadEntity, the others only on persist
+                engine.loadEntity(entity);
+                engine.persist(entity.getName(), new EntityEntry.Builder().set("COL1", 1).build());
+            })
+                    .isExactlyInstanceOf(DatabaseEngineException.class)
+                    .extracting(Throwable::getMessage)
+                    .isIn(
+                            "Something went wrong persisting the entity",
+                            "Something went wrong handling statement",
+                            "Error while mapping variables to database"
+                    );
         }
     }
 
@@ -252,12 +217,12 @@ public class EngineCreateTest {
                 .build();
 
         // make sure that entity doesn't exist and then create it from scratch
-        try (final DatabaseEngine engine = DatabaseFactory.getConnection(properties)){
+        try (final DatabaseEngine engine = DatabaseFactory.getConnection(properties)) {
             silentTableDrop(engine, "TEST");
             engine.addEntity(entity);
         }
 
-        try (final DatabaseEngine engine = DatabaseFactory.getConnection(properties)){
+        try (final DatabaseEngine engine = DatabaseFactory.getConnection(properties)) {
             engine.loadEntity(entity);
             engine.persist(entity.getName(), new EntityEntry.Builder().set("COL1", 1).build());
 
@@ -267,9 +232,9 @@ public class EngineCreateTest {
 
             List<Map<String, ResultColumn>> results = engine.query(select(all()).from(table(entity.getName())));
 
-            assertEquals("Check that two lines are returned", 2, results.size());
-            assertEquals("Check that first result is correct", 1, results.get(0).get("COL1").toInt().intValue());
-            assertEquals("Check that second result is correct", 2, results.get(1).get("COL1").toInt().intValue());
+            assertEquals(2, results.size(), "Check that two lines are returned");
+            assertEquals(1, results.get(0).get("COL1").toInt(), "Check that first result is correct");
+            assertEquals(2, results.get(1).get("COL1").toInt(), "Check that second result is correct");
         }
     }
 
@@ -287,11 +252,9 @@ public class EngineCreateTest {
                 .build();
 
         try (final DatabaseEngine engine = DatabaseFactory.getConnection(properties)) {
-
-            expected.expect(DatabaseEngineException.class);
-            expected.expectMessage("You have to define the entity name");
-
-            engine.loadEntity(entity);
+            assertThatThrownBy(() -> engine.loadEntity(entity))
+                    .isExactlyInstanceOf(DatabaseEngineException.class)
+                    .hasMessage("You have to define the entity name");
         }
     }
 
@@ -310,12 +273,12 @@ public class EngineCreateTest {
                 .build();
 
         // make sure that entity doesn't exist and then create it from scratch
-        try (final DatabaseEngine engine = DatabaseFactory.getConnection(properties)){
+        try (final DatabaseEngine engine = DatabaseFactory.getConnection(properties)) {
             silentTableDrop(engine, "TEST");
             engine.addEntity(entity);
         }
 
-        try (final DatabaseEngine engine = DatabaseFactory.getConnection(properties)){
+        try (final DatabaseEngine engine = DatabaseFactory.getConnection(properties)) {
 
             engine.loadEntity(entity);
 
@@ -330,7 +293,7 @@ public class EngineCreateTest {
 
             engine.persist(entity.getName(), new EntityEntry.Builder().set("COL1", 1).build());
 
-            assertNotEquals("Check that old and new connections are not the same", oldConnection, engine.getConnection());
+            assertNotEquals(oldConnection, engine.getConnection(), "Check that old and new connections are not the same");
 
             // make sure that calling loadEntity twice doesn't have any impact.
             engine.loadEntity(entity);
@@ -339,9 +302,9 @@ public class EngineCreateTest {
 
             List<Map<String, ResultColumn>> results = engine.query(select(all()).from(table(entity.getName())));
 
-            assertEquals("Check that two lines are returned", 2, results.size());
-            assertEquals("Check that first result is correct", 1, results.get(0).get("COL1").toInt().intValue());
-            assertEquals("Check that second result is correct", 2, results.get(1).get("COL1").toInt().intValue());
+            assertEquals(2, results.size(), "Check that two lines are returned");
+            assertEquals(1, results.get(0).get("COL1").toInt(), "Check that first result is correct");
+            assertEquals(2, results.get(1).get("COL1").toInt(), "Check that second result is correct");
         }
     }
 

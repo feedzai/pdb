@@ -16,23 +16,15 @@
 package com.feedzai.commons.sql.abstraction.engine.impl.cockroach;
 
 import com.feedzai.commons.sql.abstraction.engine.impl.postgresql.PostgreSqlEngineSchemaTest;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
-
-import java.util.Collection;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
+import org.junit.jupiter.params.ParameterizedClass;
 
 /**
  * Schema related tests for CockroachDB.
  *
  * @author José Fidalgo (jose.fidalgo@feedzai.com)
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass(allowZeroInvocations = true)
+@DatabaseConfigurationSource(vendors = "cockroach")
 public class CockroachDBEngineSchemaTest extends PostgreSqlEngineSchemaTest {
-
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations("cockroach");
-    }
 }

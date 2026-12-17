@@ -69,15 +69,20 @@ public class DatabaseTestUtil {
      * Filters the instances given by {@code vendor}.
      * <p>
      * The match is performed by the start of vendor name, i.e. h2 matches h2, h2remote, h2v2 and h2v2remote.
+     * If {@code vendors} is {@code null} or empty, no filtering is performed and all the instances to test are returned.
      *
      * @param vendors The list of instances to test.
      * @return The filtered instances to test.
      * @throws Exception If something wrong occurs reading the configurations.
      */
-    public static Collection<DatabaseConfiguration> loadConfigurations(final String... vendors) throws Exception {
+    public static Set<DatabaseConfiguration> loadConfigurations(final String... vendors) throws Exception {
+        if (vendors == null || vendors.length == 0) {
+            return ImmutableSet.copyOf(loadConfigurations());
+        }
+
         return loadConfigurations().stream()
                 .filter(dbConfig -> Arrays.stream(vendors).anyMatch(dbConfig.vendor::startsWith))
-                .collect(Collectors.toList());
+                .collect(Collectors.toSet());
     }
 
     /**

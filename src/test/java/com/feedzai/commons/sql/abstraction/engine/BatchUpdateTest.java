@@ -30,28 +30,29 @@ import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
 import com.feedzai.commons.sql.abstraction.listeners.BatchListener;
 import com.feedzai.commons.sql.abstraction.listeners.MetricsListener;
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Sets;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.util.concurrent.Uninterruptibles;
 import org.assertj.core.api.ObjectAssert;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.stubbing.Answer;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
-import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -61,7 +62,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static com.feedzai.commons.sql.abstraction.ddl.DbColumnType.BOOLEAN;
 import static com.feedzai.commons.sql.abstraction.ddl.DbColumnType.DOUBLE;
@@ -83,10 +84,11 @@ import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProper
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assume.assumeTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doAnswer;
@@ -99,7 +101,8 @@ import static org.mockito.Mockito.spy;
  * @author Paulo Leitao (paulo.leitao@feedzai.com)
  * @since 2.1.4
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass
+@MethodSource("data")
 public class BatchUpdateTest {
 
     protected DatabaseEngine engine;
@@ -110,28 +113,30 @@ public class BatchUpdateTest {
      */
     protected PdbBatch batch;
 
-    @Parameterized.Parameters
-    public static List<Object[]> data() throws Exception {
-        final Set<DatabaseConfiguration> databaseConfigurations = new HashSet<>(DatabaseTestUtil.loadConfigurations());
-        final Set<Supplier<AbstractBatchConfig.Builder<?, ?, ?>>> batchConfigs = ImmutableSet.of(
-                DefaultBatchConfig::builder,
-                MultithreadedBatchConfig::builder,
-                () -> MultithreadedBatchConfig.builder().withNumberOfThreads(3)
+    public static Stream<Arguments.ArgumentSet> data() throws Exception {
+        final Collection<DatabaseConfiguration> configurations = DatabaseTestUtil.loadConfigurations();
+        final Map<String, Supplier<?>> batchConfigs = ImmutableMap.of(
+                "default batch", DefaultBatchConfig::builder,
+                "multithreaded batch", MultithreadedBatchConfig::builder,
+                "multithreaded batch (3 threads)", () -> MultithreadedBatchConfig.builder().withNumberOfThreads(3)
         );
 
-        return Sets.cartesianProduct(databaseConfigurations, batchConfigs)
-                .stream()
-                .map(List::toArray)
-                .collect(Collectors.toList());
+        return configurations.stream()
+                .flatMap(config -> batchConfigs.entrySet().stream()
+                        .map(entry -> argumentSet(
+                                String.format("[%s] %s", config.vendor, entry.getKey()),
+                                config, entry.getValue()
+                        ))
+                );
     }
 
-    @Parameterized.Parameter
+    @Parameter(0)
     public DatabaseConfiguration dbConfig;
 
-    @Parameterized.Parameter(1)
+    @Parameter(1)
     public Supplier<AbstractBatchConfig.Builder<?, ?, ?>> batchConfigBuilderSupplier;
 
-    @Before
+    @BeforeEach
     public void init() throws DatabaseFactoryException {
         properties = new Properties() {
 
@@ -149,7 +154,7 @@ public class BatchUpdateTest {
         engine = DatabaseFactory.getConnection(properties);
     }
 
-    @After
+    @AfterEach
     public void cleanup() throws Exception {
         if (batch != null) {
             batch.close();
@@ -283,7 +288,8 @@ public class BatchUpdateTest {
     /**
      * Checks that batch entries are passed to onFlushFailure on DB errors when the buffer fills up.
      */
-    @Test(timeout = 30000)
+    @Test
+    @Timeout(30)
     public void batchInsertFlushBySizeWithDBErrorTest() throws Exception {
         final int numTestEntries = 5;
         final TestBatchListener batchListener = new TestBatchListener();
@@ -322,7 +328,8 @@ public class BatchUpdateTest {
     /**
      * Checks that batch entries are passed to onFlushFailure on DB errors when the batch timeout expires.
      */
-    @Test(timeout = 30000)
+    @Test
+    @Timeout(30)
     public void batchInsertFlushByTimeWithDBErrorTest() throws Exception {
         final int numTestEntries = 5;
         final long batchTimeout = 1000;
@@ -414,13 +421,13 @@ public class BatchUpdateTest {
 
         // Check that the correct number of retries took place.
         // Note that the number of retries is the number of calls excluding the first (which was not a retry).
-        assertEquals("Flush was retried the correct number of times", numRetries, callCounter.get() - 1);
+        assertEquals(numRetries, callCounter.get() - 1, "Flush was retried the correct number of times");
 
         // Check that entries were not added to onFlushFailure().
-        assertTrue("Entries should not be added to failed", batchListener.failed.isEmpty());
+        assertTrue(batchListener.failed.isEmpty(), "Entries should not be added to failed");
 
         // Check that all entries succeeded
-        assertEquals("Entries should have all succeeded to be persisted", numTestEntries, batchListener.succeeded.size());
+        assertEquals(numTestEntries, batchListener.succeeded.size(), "Entries should have all succeeded to be persisted");
 
         // Check entries are in DB.
         checkTestEntriesInDB(numTestEntries);
@@ -496,7 +503,7 @@ public class BatchUpdateTest {
         // 1. perform a simple add with a connection ok
         batch.add("TEST", getTestEntry(0));
         batch.flush();
-        assertTrue("Check that there were no failure results", batchListener.failed.isEmpty());
+        assertTrue(batchListener.failed.isEmpty(), "Check that there were no failure results");
 
         // 2. force an error disallowing the connections to be fetched and disallow new connections to force to exhaust the retry mechanism
         allowConnection.set(false);
@@ -504,16 +511,16 @@ public class BatchUpdateTest {
         final EntityEntry failTestEntry = getTestEntry(10);
         batch.add("TEST", failTestEntry);
         batch.flush();
-        assertEquals("Check that entry was sent to the failure batch", 1, batchListener.failed.size());
+        assertEquals(1, batchListener.failed.size(), "Check that entry was sent to the failure batch");
         final BatchEntry entry = batchListener.failed.take();
-        assertEquals("table name ok?", "TEST", entry.getTableName());
-        assertEquals("test entry ok?", failTestEntry, entry.getEntityEntry());
+        assertEquals("TEST", entry.getTableName(), "table name ok?");
+        assertEquals(failTestEntry, entry.getEntityEntry(), "test entry ok?");
 
         // 3. restore the connection and make sure that the code tries to reconnect and doesn't fail the batch
         allowConnection.set(true);
         batch.add("TEST", getTestEntry(1));
         batch.flush();
-        assertTrue("Check that there were no failure results", batchListener.failed.isEmpty());
+        assertTrue(batchListener.failed.isEmpty(), "Check that there were no failure results");
 
         // Check entries in DB.
         checkTestEntriesInDB(2);
@@ -572,10 +579,10 @@ public class BatchUpdateTest {
 
         // Check that the correct number of retries took place.
         // Note that the number of retries is the number of calls excluding the first (which was not a retry).
-        assertEquals("Flush was retried the correct number of times", numRetries, callCounter.get() - 1);
+        assertEquals(numRetries, callCounter.get() - 1, "Flush was retried the correct number of times");
 
         // Check that entries were added to onFlushFailure().
-        assertEquals("Entries were added to failed", numTestEntries, batchListener.failed.size());
+        assertEquals(numTestEntries, batchListener.failed.size(), "Entries were added to failed");
     }
 
     /**
@@ -635,9 +642,9 @@ public class BatchUpdateTest {
         }
         batch.flush();
 
-        assertEquals("All added entries should be counted", 4, metricsListener.addedCounter.get());
+        assertEquals(4, metricsListener.addedCounter.get(), "All added entries should be counted");
 
-        assertEquals("All flushes should be counted", 3, metricsListener.flushTriggerCounter.get());
+        assertEquals(3, metricsListener.flushTriggerCounter.get(), "All flushes should be counted");
 
         assertThat(metricsListener.startedMetrics)
                 .as("All started flushes should be counted")
@@ -645,7 +652,7 @@ public class BatchUpdateTest {
                 .as("All started flushes should have 2 entries")
                 .allMatch(entry -> entry.successfulEntriesCount == 2 && entry.failedEntriesCount == 0);
 
-        assertEquals("All finished flushes should be counted", 3, metricsListener.finishedMetrics.size());
+        assertEquals(3, metricsListener.finishedMetrics.size(), "All finished flushes should be counted");
         assertThat(metricsListener.finishedMetrics.take())
                 .as("First finished metric should not contain any entries (empty flush).")
                 .matches(entry -> entry.successfulEntriesCount == 0 && entry.failedEntriesCount == 0);
@@ -691,10 +698,10 @@ public class BatchUpdateTest {
         batch.add("unknown_table", entry().build()); // This will only fail when flushing
         batch.flush();
 
-        assertFalse("Flush failed but the transaction is still active", engine.isTransactionActive());
+        assertFalse(engine.isTransactionActive(), "Flush failed but the transaction is still active");
 
         dbEngines.forEach(dbEngine ->
-                assertFalse("Flush failed but the transaction is still active in one of the internal engines", dbEngine.isTransactionActive()));
+                assertFalse(dbEngine.isTransactionActive(), "Flush failed but the transaction is still active in one of the internal engines"));
     }
 
     /**
@@ -703,10 +710,11 @@ public class BatchUpdateTest {
      * @throws DatabaseEngineException If the operations on the engine fail.
      * @since 2.1.6
      */
-    @Test(timeout = 30000)
+    @Test
+    @Timeout(30)
     public void testFlushBatchSync() throws Exception {
         final AbstractBatchConfig.Builder<?, ?, ?> batchConfigBuilder = batchConfigBuilderSupplier.get();
-        assumeTrue("Test only applies to DefaultBatch", batchConfigBuilder instanceof DefaultBatchConfig.DefaultBatchConfigBuilder);
+        assumeTrue(batchConfigBuilder instanceof DefaultBatchConfig.DefaultBatchConfigBuilder, "Test only applies to DefaultBatch");
 
         final AtomicInteger transactions = new AtomicInteger();
         final CountDownLatch firstFlushStartedLatch = new CountDownLatch(1);
@@ -800,7 +808,8 @@ public class BatchUpdateTest {
      * @throws DatabaseEngineException If the operations on the engine fail.
      * @since 2.1.10
      */
-    @Test(timeout = 30000)
+    @Test
+    @Timeout(30)
     public void testBatchRunDestroyRace() throws Exception {
         addTestEntity();
 
@@ -925,7 +934,7 @@ public class BatchUpdateTest {
             failedEntries.add(entry);
         }
 
-        assertEquals("The total number of failed entries should match the entries added to the batch.", numEntries, failedEntries.size());
+        assertEquals(numEntries, failedEntries.size(), "The total number of failed entries should match the entries added to the batch.");
 
         failedEntries.sort(Comparator.comparingInt(entry -> (int) entry.getEntityEntry().get("COL1")));
 
@@ -952,7 +961,7 @@ public class BatchUpdateTest {
     private void checkTestEntriesInDB(int numEntries) throws DatabaseEngineException {
         final List<Map<String, ResultColumn>> result = engine.query(select(all()).from(table("TEST")).orderby(column("COL1").asc()));
 
-        assertEquals("Inserted entries not as expected", numEntries, result.size());
+        assertEquals(numEntries, result.size(), "Inserted entries not as expected");
 
         for (int i = 0; i < numEntries; i++) {
             checkTestEntry(i, result.get(i));
@@ -966,18 +975,18 @@ public class BatchUpdateTest {
      * @param row The DB row.
      */
     private void checkTestEntry(int idx, Map<String, ResultColumn> row) {
-        assertTrue("COL1 exists", row.containsKey("COL1"));
-        assertTrue("COL2 exists", row.containsKey("COL2"));
-        assertTrue("COL3 exists", row.containsKey("COL3"));
-        assertTrue("COL4 exists", row.containsKey("COL4"));
-        assertTrue("COL5 exists", row.containsKey("COL5"));
+        assertTrue(row.containsKey("COL1"), "COL1 exists");
+        assertTrue(row.containsKey("COL2"), "COL2 exists");
+        assertTrue(row.containsKey("COL3"), "COL3 exists");
+        assertTrue(row.containsKey("COL4"), "COL4 exists");
+        assertTrue(row.containsKey("COL5"), "COL5 exists");
 
         EntityEntry expectedEntry = getTestEntry(idx);
-        assertEquals("COL1 ok?", expectedEntry.get("COL1"), row.get("COL1").toInt());
-        assertEquals("COL2 ok?", expectedEntry.get("COL2"), row.get("COL2").toBoolean());
-        assertEquals("COL3 ok?", (double) expectedEntry.get("COL3"), row.get("COL3").toDouble(), 0);
-        assertEquals("COL4 ok?", expectedEntry.get("COL4"), row.get("COL4").toLong());
-        assertEquals("COL5 ok?", expectedEntry.get("COL5"), row.get("COL5").toString());
+        assertEquals(expectedEntry.get("COL1"), row.get("COL1").toInt(), "COL1 ok?");
+        assertEquals(expectedEntry.get("COL2"), row.get("COL2").toBoolean(), "COL2 ok?");
+        assertEquals((double) expectedEntry.get("COL3"), row.get("COL3").toDouble(), 0, "COL3 ok?");
+        assertEquals(expectedEntry.get("COL4"), row.get("COL4").toLong(), "COL4 ok?");
+        assertEquals(expectedEntry.get("COL5"), row.get("COL5").toString(), "COL5 ok?");
     }
 
     /**
@@ -1001,7 +1010,7 @@ public class BatchUpdateTest {
             failedEntries.add(entry);
         }
 
-        assertEquals("The total number of failed entries should match the entries added to the batch.", numEntries, failedEntries.size());
+        assertEquals(numEntries, failedEntries.size(), "The total number of failed entries should match the entries added to the batch.");
         for (int i = 0; i < failedEntries.size(); i++) {
             final ObjectAssert<BatchEntry> batchEntryAssert = assertThat(failedEntries.get(i));
 

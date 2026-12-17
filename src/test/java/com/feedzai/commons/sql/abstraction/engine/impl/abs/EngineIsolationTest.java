@@ -23,20 +23,18 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactoryException;
 import com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties;
 import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
 import org.assertj.core.api.ThrowableAssert;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.Timeout;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 
 import java.sql.Connection;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
@@ -60,39 +58,29 @@ import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.k;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.select;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.table;
 import static com.feedzai.commons.sql.abstraction.dml.dialect.SqlBuilder.update;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ENGINE;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.ISOLATION_LEVEL;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.JDBC;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.PASSWORD;
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.SCHEMA_POLICY;
-import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.USERNAME;
 import static com.feedzai.commons.sql.abstraction.util.Constants.RETRYABLE_EXCEPTIONS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * @author Rui Vilao (rui.vilao@feedzai.com)
  * @since 2.0.0
  */
-@RunWith(Parameterized.class)
-public class EngineIsolationTest {
-
-    @Rule
-    public Timeout timeout = Timeout.seconds(120);
+@ParameterizedClass
+@DatabaseConfigurationSource
+@Timeout(120)
+class EngineIsolationTest {
 
     protected Properties properties;
 
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations();
-    }
-
-    @Parameterized.Parameter
+    @Parameter
     public DatabaseConfiguration config;
 
     /**
@@ -103,25 +91,18 @@ public class EngineIsolationTest {
     /**
      * A list of actions to perform when a test finishes.
      */
-    private List<ThrowableAssert.ThrowingCallable> closeActions = new ArrayList<>();
+    private final List<ThrowableAssert.ThrowingCallable> closeActions = new ArrayList<>();
 
-    @Before
+    @BeforeEach
     public void init() {
-        this.properties = new Properties() {
-            {
-                setProperty(JDBC, config.jdbc);
-                setProperty(USERNAME, config.username);
-                setProperty(PASSWORD, config.password);
-                setProperty(ENGINE, config.engine);
-                setProperty(SCHEMA_POLICY, "create");
-            }
-        };
+        this.properties = this.config.toProperties();
+        this.properties.setProperty(SCHEMA_POLICY, "create");
 
         final PdbProperties pdbProps = new PdbProperties(this.properties, true);
         this.engineDriver = DatabaseEngineDriver.fromEngine(pdbProps.getEngine());
     }
 
-    @After
+    @AfterEach
     public void cleanup() {
         this.closeActions.forEach(ThrowableAssert::catchThrowable);
     }
@@ -208,7 +189,7 @@ public class EngineIsolationTest {
             engine.beginTransaction();
             try {
                 final Long persist = engine.persist("TEST", entry().set("COL2", 2).build());
-                assertNotNull("Persist in Transaction 1 should be successful", persist);
+                assertNotNull(persist, "Persist in Transaction 1 should be successful");
 
                 // arrive phase 0 - begin phase 1 (start Transaction 2)
                 phaser.arrive();
@@ -250,8 +231,7 @@ public class EngineIsolationTest {
                 phaser.arrive();
 
                 // possible deadlock occurs on the next line if the engine blocks reads after a write in another transaction
-                final Integer result = engine2.query(select(count(all()).alias("testcount"))
-                        .from(table("TEST")))
+                final Integer result = engine2.query(select(count(all()).alias("testcount")).from(table("TEST")))
                         .get(0)
                         .get("testcount")
                         .toInt();
@@ -280,10 +260,8 @@ public class EngineIsolationTest {
             fail("The transaction threads are deadlocked");
             throw ex;
         }
-        assertEquals(
-                "Both transactions should have completed successfully, causing the main test thread to arrive at phase 3 of the test",
-                3, finalPhase
-        );
+        assertEquals(3, finalPhase,
+                "Both transactions should have completed successfully, causing the main test thread to arrive at phase 3 of the test");
 
         assertThatCode(() -> tx1.get(1, TimeUnit.SECONDS))
                 .as("Code for Transaction 1 shouldn't have thrown any exceptions")
@@ -459,7 +437,7 @@ public class EngineIsolationTest {
      * This test causes deadlocks using concurrent transactions and verifies that those deadlocks are detected by the
      * database, PDB correctly signals such errors as retryable, and finally that when the failed transactions are
      * retried they are successful.
-     *
+     * <p>
      * This test is similar to {@link #deadlockRecoveryTest()}, but both actions used in this test perform writes (they
      * are both UPDATEs) and always act on the same row (identified by COL1=1).
      * Each transaction is ran on its own DB engine.
@@ -606,8 +584,8 @@ public class EngineIsolationTest {
                 .as("If a DB action fails due to deadlock, it should indicate it is retryable")
                 .isInstanceOfAny(RETRYABLE_EXCEPTIONS.toArray(new Class[0]));
 
-        assertTrue("A transaction failed due to deadlock should still be active and needs to be rolled back",
-                engine.isTransactionActive());
+        assertTrue(engine.isTransactionActive(),
+                "A transaction failed due to deadlock should still be active and needs to be rolled back");
         engine.rollback();
 
         return false;
@@ -629,7 +607,7 @@ public class EngineIsolationTest {
                                    final DbEngineAction action2) throws Exception {
         final DatabaseEngine engine = engines[engineIdx];
 
-        while(true) {
+        while (true) {
             try {
                 engine.beginTransaction();
                 action1.runFor(engine, engineIdx);

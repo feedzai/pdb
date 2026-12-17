@@ -24,15 +24,12 @@ import com.feedzai.commons.sql.abstraction.engine.DatabaseEngineException;
 import com.feedzai.commons.sql.abstraction.engine.DatabaseFactory;
 import com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties;
 import com.feedzai.commons.sql.abstraction.engine.impl.abs.AbstractEngineSchemaTest;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfiguration;
-import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseTestUtil;
+import com.feedzai.commons.sql.abstraction.engine.testconfig.DatabaseConfigurationSource;
 import com.feedzai.commons.sql.abstraction.entry.EntityEntry;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
 
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -53,23 +50,18 @@ import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProper
 import static com.feedzai.commons.sql.abstraction.engine.configuration.PdbProperties.DISABLE_LOB_CACHING;
 import static com.feedzai.commons.sql.abstraction.engine.impl.abs.AbstractEngineSchemaTest.Ieee754Support.SUPPORTED_STRINGS;
 import static com.feedzai.commons.sql.abstraction.util.StringUtils.quotize;
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author Rafael Marmelo (rafael.marmelo@feedzai.com)
  * @since 2.0.0
  */
-@RunWith(Parameterized.class)
+@ParameterizedClass(allowZeroInvocations = true)
+@DatabaseConfigurationSource(vendors = "oracle")
 public class OracleEngineSchemaTest extends AbstractEngineSchemaTest {
-
-
-    @Parameterized.Parameters
-    public static Collection<DatabaseConfiguration> data() throws Exception {
-        return DatabaseTestUtil.loadConfigurations("oracle");
-    }
 
     @Override
     protected Ieee754Support getIeee754Support() {
@@ -148,14 +140,10 @@ public class OracleEngineSchemaTest extends AbstractEngineSchemaTest {
                     .build();
             engine.addEntity(entity);
 
-            assertFalse(
-                    "The simulated system generated column should not appear in the table metadata",
-                    engine.getMetadata("TEST_SYS_COL").containsKey("SYS_COL1")
-            );
-            assertTrue(
-                    "The regular column should appear in the table metadata",
-                    engine.getMetadata("TEST_SYS_COL").containsKey("COL1")
-            );
+            assertFalse(engine.getMetadata("TEST_SYS_COL").containsKey("SYS_COL1"),
+                    "The simulated system generated column should not appear in the table metadata");
+            assertTrue(engine.getMetadata("TEST_SYS_COL").containsKey("COL1"),
+                    "The regular column should appear in the table metadata");
         }
     }
 
@@ -194,9 +182,9 @@ public class OracleEngineSchemaTest extends AbstractEngineSchemaTest {
 
         engine.addEntity(entity);
 
-        assertTrue("ID column should exist", engine.getMetadata(tableName).containsKey(idColumn));
-        assertTrue("BLOB_COLUMN column should exist", engine.getMetadata(tableName).containsKey(blobColumn));
-        assertTrue("CLOB_COLUMN column should exist", engine.getMetadata(tableName).containsKey(clobColumn));
+        assertTrue(engine.getMetadata(tableName).containsKey(idColumn), "ID column should exist");
+        assertTrue(engine.getMetadata(tableName).containsKey(blobColumn), "BLOB_COLUMN column should exist");
+        assertTrue(engine.getMetadata(tableName).containsKey(clobColumn), "CLOB_COLUMN column should exist");
 
         // Now, test that the both columns are configured with secure file and compression is enable with "medium"
         final Expression query =
@@ -206,11 +194,11 @@ public class OracleEngineSchemaTest extends AbstractEngineSchemaTest {
 
         final List<Map<String, ResultColumn>> results = engine.query(query);
 
-        assertEquals("Check that two lines are returned", 2, results.size());
+        assertEquals(2, results.size(), "Check that two lines are returned");
 
         for (final Map<String, ResultColumn> result : results) {
-            assertEquals("Check that compression is defined as MEDIUM", result.get(compression).toString(), "MEDIUM");
-            assertEquals("Check that secure file is enabled", result.get(secureFile).toString(), "YES");
+            assertEquals("MEDIUM", result.get(compression).toString(), "Check that compression is defined as MEDIUM");
+            assertEquals("YES", result.get(secureFile).toString(), "Check that secure file is enabled");
         }
     }
 
@@ -253,7 +241,7 @@ public class OracleEngineSchemaTest extends AbstractEngineSchemaTest {
             final Expression query = select(all()).from(table(tableName));
             final List<Map<String, ResultColumn>> result = engine.query(query);
             assertEquals(1, result.size());
-            assertEquals(1L, (long) result.get(0).get(idColumn).toLong());
+            assertEquals(1L, result.get(0).get(idColumn).toLong());
             assertEquals("testClob", result.get(0).get(clobColumn).toString());
             final byte[] blobResult = result.get(0).get(blobColumn).toBlob();
             assertArrayEquals(stringBytes, blobResult);
@@ -317,14 +305,14 @@ public class OracleEngineSchemaTest extends AbstractEngineSchemaTest {
             // Get the number of cached LOBs for the current DB connection
             final String myCachedLobsQuery = "select CACHE_LOBS from V$TEMPORARY_LOBS where sid = " + sid;
             final Long cachedLobs = engine.query(myCachedLobsQuery).get(0).get("CACHE_LOBS").toLong();
-            assertEquals("No cached LOBs after batch update", Long.valueOf(0), cachedLobs);
+            assertEquals(0L, cachedLobs, "No cached LOBs after batch update");
 
             // Get the number of temporary segments used by LOB data for the current DB connection
             final String myTempLobDataQuery = "select count(*) AS LOB_COUNT " +
                     "from v$tempseg_usage t, v$session s " +
                     "where s.saddr=t.session_addr and segtype = 'LOB_DATA' and s.sid = " + sid;
             final Long tempLobData = engine.query(myTempLobDataQuery).get(0).get("LOB_COUNT").toLong();
-            assertEquals("No temp LOB data after batch update", Long.valueOf(0), tempLobData);
+            assertEquals(0L, tempLobData, "No temp LOB data after batch update");
 
             // Check that we read what we stored
             final Expression query = select(all()).from(table(tableName));
